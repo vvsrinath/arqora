@@ -257,7 +257,11 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
 
     <div className="grid2 sheets-grid">
       <div>
-        <div ref={printRef} className="print-area" style={{background:'#fff',border:'2px solid #111827',aspectRatio:`${page.widthMm}/${page.heightMm}`,position:'relative',overflow:'hidden',filter:grayscale?'grayscale(1) contrast(1.2)':'none'}} role="img" aria-label={`Sheet preview ${page.size}`}>
+        <div className="sheet-desk">
+        <div ref={printRef} className="print-area sheet-paper" style={{background:'#fff',border:'1px solid #D8D4C8',aspectRatio:`${page.widthMm}/${page.heightMm}`,position:'relative',overflow:'hidden',filter:grayscale?'grayscale(1) contrast(1.2)':'none'}} role="img" aria-label={`Sheet preview ${page.size}`}>
+          <div className="margin-guide no-print" style={{inset:`${page.marginMm}mm`}} aria-hidden/>
+          <div className="margin-guide-c no-print" style={{left:'50%',top:0,bottom:0,width:1}} aria-hidden/>
+          <div className="margin-guide-c no-print" style={{top:'50%',left:0,right:0,height:1}} aria-hidden/>
           <div style={{position:'absolute',inset:page.marginMm,display:'flex',flexDirection:'column'}}>
             <div style={{flex:1,position:'relative',overflow:'hidden'}} dangerouslySetInnerHTML={{__html:drawingSvg(page.widthMm,page.heightMm)}}/>
             {project.images.filter(i=>i.pageId===page.id).map(img=>{ const pos = dragPrev?.id===img.id? dragPrev : img; const cr = img.crop || {l:0,t:0,r:0,b:0}; const vw = Math.max(0.1, 1-cr.l-cr.r), vh = Math.max(0.1, 1-cr.t-cr.b);
@@ -299,6 +303,7 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
           <div style={{position:'absolute',left:page.marginMm,right:page.marginMm,bottom:Math.max(4,page.marginMm-28)}}>
             <TitleBlock project={project} institutions={institutions}/>
           </div>
+        </div>
         </div>
         {tiled && <div className="card" style={{marginTop:12}}><h3>Tiled printing — {page.size} → A4 tiles</h3>
           <div style={{display:'grid',gridTemplateColumns:`repeat(${tileCols},1fr)`,gap:4}}>{Array.from({length:tileCols*tileRows}).map((_,i)=><div key={i} style={{aspectRatio:'210/297',border:'1px dashed var(--border)',display:'flex',alignItems:'center',justifyContent:'center',background:'var(--surface2)'}}>Tile {i+1}<br/><span className="small muted">overlap 10mm · ✂ cut guide</span></div>)}</div>

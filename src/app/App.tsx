@@ -16,7 +16,7 @@ import { getPerfSettings, setPerfMode, friendlyTitleForMode, type PerfMode } fro
 import { LangProvider, useLang, useT, translate, storedLang, persistLang, LANGS, type Lang } from '../core/i18n';
 import { detectPlatform, installSteps, isStandaloneNow } from '../core/install';
 import { decodePreset, stashPendingPreset, takePendingPreset, applyPresetToProject, encodePreset, type ClassPreset } from '../core/preset';
-import { buildDemoProject } from '../core/demo';
+import { buildDemoProject, buildSample, SAMPLES, type SampleKind } from '../core/demo';
 import { storageEstimate, opfsAvailable } from '../core/storage/opfs';
 import { runPrivacyAudit, type PrivacyCheck as PC } from '../core/privacy';
 
@@ -24,7 +24,8 @@ type View='landing'|'home'|'projects'|'learn'|'trace'|'draw'|'ortho'|'sheets'|'c
 const NAV:{id:View;label:string;icon:string}[]=[
   {id:'home',label:'Home',icon:'⌂'},{id:'learn',label:'Learn',icon:'★'},{id:'projects',label:'My Drawings',icon:'▦'},{id:'trace',label:'Trace',icon:'◐'},{id:'draw',label:'Draw',icon:'✎'},{id:'ortho',label:'Orthographic Lab',icon:'⧈'},{id:'sheets',label:'Sheets',icon:'⎙'},{id:'campus',label:'Academic Profile',icon:'§'},{id:'portfolio',label:'Arch Profile',icon:'▣'},{id:'review',label:'Review',icon:'✓'},{id:'utilities',label:'Utilities',icon:'⚙'},{id:'settings',label:'Settings',icon:'☰'},
 ];
-const MOBILE:View[]=['home','learn','trace','draw','settings'];
+const MOBILE:View[]=['trace','draw','ortho','sheets','utilities'];
+const MOBILE_LABELS: Partial<Record<View,string>> = { trace:'Trace', draw:'Draw', ortho:'Ortho', sheets:'Sheets', utilities:'Tools' };
 
 type Theme='light'|'dark'|'system'|'highcontrast';
 type Mode='beginner'|'standard'|'advanced';
@@ -57,7 +58,7 @@ export default function App(){
   const [online,setOnline]=useState(()=>navigator.onLine);
   const [showInstallGuide,setShowInstallGuide]=useState(false);
   const platform=detectPlatform(navigator.userAgent);
-  const [theme,setTheme]=useState<Theme>('light'); // White minimalist theme (forced)
+  const [theme,setTheme]=useState<Theme>(()=>ls('arqora:theme','light'));
   const [mode,setMode]=useState<Mode>(()=>ls('arqora:mode','standard'));
   const [textSize,setTextSize]=useState<number>(()=>ls('arqora:textsize',15));
   const [institutions,setInstitutionsState]=useState<Institution[]>(()=>ls('arqora:institutions',[]));
@@ -100,7 +101,7 @@ export default function App(){
   // Shared class preset (?preset=...): stash on load, apply once a project is ready
   useEffect(()=>{ try{ const q=new URLSearchParams(location.search).get('preset'); if(q){ const d=decodePreset(q); if(d) stashPendingPreset(d); const u=new URL(location.href); u.searchParams.delete('preset'); history.replaceState(null,'',u.toString()); } }catch{} },[]);
   useEffect(()=>{ if(!project||loadingProjects) return; const pend=takePendingPreset(); if(pend){ const np=applyPresetToProject(project,pend); setProject(np); setTimeout(()=>persist(np),400); notify('Class preset applied: college, subject, roll no., sheet and projection are set. Check Campus to customise.'); } },[project?.id,loadingProjects]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(()=>{ document.documentElement.dataset.theme = 'light'; document.documentElement.style.fontSize=textSize+'px'; document.documentElement.dataset.mode = mode==='beginner' ? 'beginner' : mode; try{localStorage.setItem('arqora:theme',JSON.stringify(theme)); localStorage.setItem('arqora:mode',JSON.stringify(mode)); localStorage.setItem('arqora:textsize',JSON.stringify(textSize));}catch{} },[theme,mode,textSize]);
+  useEffect(()=>{ document.documentElement.dataset.theme = theme; document.documentElement.style.fontSize=textSize+'px'; document.documentElement.dataset.mode = mode==='beginner' ? 'beginner' : mode; try{localStorage.setItem('arqora:theme',JSON.stringify(theme)); localStorage.setItem('arqora:mode',JSON.stringify(mode)); localStorage.setItem('arqora:textsize',JSON.stringify(textSize));}catch{} },[theme,mode,textSize]);
 
   const setInstitutions=(v:Institution[])=>{ setInstitutionsState(v); try{localStorage.setItem('arqora:institutions',JSON.stringify(v));}catch{} };
 
@@ -138,6 +139,7 @@ export default function App(){
   }; window.addEventListener('keydown',h); return ()=>window.removeEventListener('keydown',h); });
 
   const createProject=async(name:string)=>{ const p=newProject(name||'Untitled project'); ensureActivePage(p); const next=await saveProjectLocal(p,projects); setProjects(next); projectsRef.current=next; setProject(p); undoStack.current=[]; redoStack.current=[]; setShowNew(false); setView('draw'); notify(`Project “${p.name}” created. Draw something, then it autosaves.`); };
+  const createSample=async(kind:SampleKind)=>{ const p=buildSample(kind); ensureActivePage(p); const next=await saveProjectLocal(p,projects); setProjects(next); projectsRef.current=next; setProject(p); undoStack.current=[]; redoStack.current=[]; setView(kind==='jury'? 'sheets':'draw'); notify(`Sample loaded: ${p.name} — pinch, toggle layers, export a PDF.`); };
   const createDemo=async()=>{ const p=buildDemoProject(); ensureActivePage(p); const next=await saveProjectLocal(p,projects); setProjects(next); projectsRef.current=next; setProject(p); undoStack.current=[]; redoStack.current=[]; setView('draw'); notify('Demo house loaded — explore Draw, Orthographic Lab and Sheets. Delete it anytime from Projects.'); };
   const openProject=(id:string)=>{ const p=projects.find(x=>x.id===id); if(p){ setProject(ensureActivePage(JSON.parse(JSON.stringify(p)))); undoStack.current=[]; redoStack.current=[]; setView('draw'); notify(`Opened “${p.name}”.`);} };
   const removeProject=async(id:string)=>{ if(!confirm('Delete this project permanently from this device? Export a .arch backup first if unsure.')) return; const next=await deleteProject(id,projects); setProjects(next); projectsRef.current=next; if(project?.id===id) setProject(next[0]?ensureActivePage(JSON.parse(JSON.stringify(next[0]))):null); notify('Project deleted.'); };
@@ -160,13 +162,13 @@ export default function App(){
     if(loadingProjects) return <div className="card"><div className="skeleton" style={{minHeight:160}} aria-label="Loading your drawings"/><p className="muted" style={{marginTop:10}}>Opening your drawings from this device…</p></div>;
     if(!project && !['home','projects','settings','landing'].includes(view)) return <div className="card"><h2>Create a project to get started</h2><p className="muted">Your drawings, sheets and academic profile live inside a project.</p><button className="btn" onClick={()=>setShowNew(true)}>New project</button></div>;
     switch(view){
-      case 'home': return <Home projects={projects} project={project} open={openProject} create={()=>setShowNew(true)} demo={createDemo} backup={exportCurrent} go={goView} mode={mode} canInstall={!!installEvt} installed={installed} onInstall={()=>installEvt? doInstall(): setShowInstallGuide(true)} platform={platform}/>;
+      case 'home': return <Home projects={projects} project={project} open={openProject} create={()=>setShowNew(true)} demo={createDemo} onSample={createSample} backup={exportCurrent} go={goView} mode={mode} canInstall={!!installEvt} installed={installed} onInstall={()=>installEvt? doInstall(): setShowInstallGuide(true)} platform={platform}/>;
       case 'projects': return <Projects projects={projects} currentId={project?.id} open={openProject} remove={removeProject} create={()=>setShowNew(true)} importF={()=>fileRef.current?.click()} exportP={async(p:ArqoraProject)=>downloadBlob(await exportArch(p),`${p.name.replace(/\s+/g,'-')}.arch`)} notify={notify}
       exportPng={async(p:ArqoraProject)=>{ const b=await exportProjectPng(p); downloadBlob(b,`${p.name.replace(/\s+/g,'-')}.png`); }}
       exportPdfHtml={(p:ArqoraProject)=>downloadBlob(new Blob([buildPrintHtml(p)],{type:'text/html'}),`${p.name.replace(/\s+/g,'-')}-sheets.html`)}/>;
       case 'trace': return project? <TraceStudio project={project} update={mutate} notify={notify}/>:null;
       case 'learn': return <LearnStudio project={project} visited={visited} go={(v)=>goView(v as View)}/>;
-      case 'draw': return project? <VectorStudio project={project} update={mutate} updateLive={updateLive} pushUndo={pushUndo} commitLive={commitLive} mode={mode} notify={notify} onOpenTrace={()=>goView('trace')} onUndo={undo}/>:null;
+      case 'draw': return project? <VectorStudio project={project} update={mutate} updateLive={updateLive} pushUndo={pushUndo} commitLive={commitLive} mode={mode} notify={notify} onOpenTrace={()=>goView('trace')} onUndo={undo} onRedo={redo} onLoadSample={()=>createSample('jury')}/>:null;
       case 'ortho': return project? <OrthoStudio project={project} update={mutate} notify={notify} goSheets={()=>goView('sheets')}/>:null;
       case 'sheets': return project? <SheetsStudio project={project} institutions={institutions} update={mutate} notify={notify}/>:null;
       case 'campus': return project? <CampusStudio project={project} institutions={institutions} setInstitutions={setInstitutions} update={mutate} notify={notify}/>:null;
@@ -195,9 +197,10 @@ export default function App(){
     </aside>
 
     <main id="main-content" className={`main ${fullBleed?'full':''}`} style={fullBleed?{padding:'12px 12px calc(84px + env(safe-area-inset-bottom))'}:undefined}>
-      <div className="row wrap no-print" style={{marginBottom:12}}>
+      <div className="row wrap no-print app-header" style={{marginBottom:12}}>
         <strong style={{fontSize:'1.05rem'}} >{tt('nav.'+view)}</strong>
         <span className="chip">{friendlyTitleForMode(mode)} mode</span>
+        {project && <span className="chip mono mobile-scale-badge" title="Drawing scale">{project.scale}</span>}
         <span className={`chip ${online?'':'err'}`} title={online?'You are online — ARQORA still works fully offline':'Offline — everything still works, saved on this device'}>{online?'● Online':'● Offline ready'}</span>
         <span className="spacer"/>
         {project && <><button className="btn small secondary" onClick={undo}>↩ {tt('common.undo')}</button><button className="btn small secondary" onClick={redo}>↪ {tt('common.redo')}</button><button className="btn small secondary" onClick={()=>project&&persist(project).then(()=>notify('Saved ✓'))} >{tt('common.save')}</button><span style={{position:'relative',display:'inline-block'}}><button className="btn small" onClick={()=>setExportOpen(v=>!v)} aria-haspopup="menu" aria-expanded={exportOpen}>Export ▾</button>
@@ -215,7 +218,7 @@ export default function App(){
     </main>
 
     <nav className="bottom-nav no-print" aria-label="Mobile navigation">
-      {MOBILE.map(id=>{ const n=NAV.find(x=>x.id===id)!; return <button key={id} className={view===id?'active':''} onClick={()=>goView(id)} aria-current={view===id?'page':undefined}><span aria-hidden style={{fontSize:'1.15rem'}}>{n.icon}</span>{tt('nav.'+n.id)}</button>; })}
+      {MOBILE.map(id=>{ const n=NAV.find(x=>x.id===id)!; return <button key={id} className={view===id?'active':''} onClick={()=>goView(id)} aria-current={view===id?'page':undefined}><span aria-hidden style={{fontSize:'1.15rem'}}>{n.icon}</span>{MOBILE_LABELS[id]||tt('nav.'+n.id)}</button>; })}
       <button onClick={()=>setPaletteOpen(true)} aria-label="More commands"><span style={{fontSize:'1.15rem'}}>⋯</span>More</button>
     </nav>
 
@@ -469,7 +472,7 @@ function Landing({onEnter,onDemo,onSampleSheet,onInstall,canInstall,installed,pl
   </div>;
 }
 
-function Home({projects,project,open,create,demo,backup,go,mode,canInstall,installed,onInstall,platform}:{projects:ArqoraProject[];project:ArqoraProject|null;open:(id:string)=>void;create:()=>void;demo:()=>void;backup:()=>void;go:(v:View)=>void;mode:string;canInstall?:boolean;installed?:boolean;onInstall?:()=>void;platform?:string}){
+function Home({projects,project,open,create,demo,onSample,backup,go,mode,canInstall,installed,onInstall,platform}:{projects:ArqoraProject[];project:ArqoraProject|null;open:(id:string)=>void;create:()=>void;demo:()=>void;onSample?:(k:SampleKind)=>void;backup:()=>void;go:(v:View)=>void;mode:string;canInstall?:boolean;installed?:boolean;onInstall?:()=>void;platform?:string}){
   const t=useT();
   return <div>
     <div className="card" style={{marginBottom:16,background:'#ffffff',color:'#111111',border:'1px solid #ececec'}}>
@@ -480,6 +483,17 @@ function Home({projects,project,open,create,demo,backup,go,mode,canInstall,insta
         <button className="btn secondary" onClick={()=>go('trace')}>{t('home.tracePhoto')}</button>
         <button className="btn secondary" onClick={()=>go('draw')}>{t('home.startDrawing')}</button>
         <button className="btn secondary" onClick={demo}>{t('home.demo')}</button>
+      </div>
+    </div>
+    <div style={{marginTop:18}}>
+      <h2 style={{margin:'0 0 4px'}}>Start with a sample — tap, pinch, export</h2>
+      <p className="muted" style={{marginTop:0}}>No blank-canvas freeze: open a ready-made drawing and learn the whole app by touching it.</p>
+      <div className="grid3">
+        {SAMPLES.map(sm=>(
+          <button key={sm.kind} className="card" style={{textAlign:'left',cursor:'pointer'}} onClick={()=>onSample?.(sm.kind)}>
+            <h3 style={{marginTop:0}}>{sm.label}</h3><p className="muted" style={{margin:0}}>{sm.desc}</p>
+            <p className="small" style={{margin:'10px 0 0',color:'#B4552D',fontWeight:700}}>Open sample →</p>
+          </button>))}
       </div>
     </div>
     {!project && <div className="card" style={{marginBottom:16}}><h2 style={{marginTop:0}}>{t('home.startHere')}</h2>
@@ -579,7 +593,7 @@ function Settings({theme,setTheme,mode,setMode,perfMode,perfReason,perfLight,onP
   const showCard=(words:string)=> !sq || words.toLowerCase().includes(sq.toLowerCase());
   return <div><input placeholder="Search settings… (theme, speed, backup, shortcuts)" value={sq} onChange={e=>setSq(e.target.value)} aria-label="Search settings" style={{marginBottom:12}}/><div className="grid2">
     <div className="card" style={{display:showCard('theme appearance mode language text size performance speed')?'':'none'}}><h3>{t('settings.appearance')}</h3>
-      <label>{t('settings.theme')}<select value="light" disabled aria-label="Theme"><option value="light">Minimal White</option></select></label>
+      <label>{t('settings.theme')}<select value={theme} onChange={e=>setTheme(e.target.value as Theme)} aria-label="Theme"><option value="light">Drafting Paper (Light)</option><option value="dark">Night Studio (Dark)</option></select></label>
       <label style={{marginTop:10}}>{t('settings.mode')}<select value={mode} onChange={e=>setMode(e.target.value as Mode)}><option value="beginner">{t('settings.easy')}</option><option value="standard">{t('settings.standard')}</option><option value="advanced">{t('settings.pro')}</option></select></label>
       <label style={{marginTop:10}}>{t('settings.textSize')} ({textSize}px)<input type="range" min={13} max={20} value={textSize} onChange={e=>setTextSize(+e.target.value)}/></label>
       <p className="muted small">Preferences are remembered on this device.</p>

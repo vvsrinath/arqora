@@ -202,3 +202,14 @@
 - Interactive Before/After slider (drag handle, keyboard arrows, range input): messy notebook sketch → straightened, dimensioned clean drawing with title block.
 - Who It's For: Architecture Students (1st–5th Year) / Interns & Architects columns, with the About, Install, FAQ and ownership footer retained below.
 - Tests: 89 pass.
+
+## 3.0.0 — Drafting Paper & Ink design system + thumb-zone mobile UX + samples & loupe
+- Palette: warm tracing-paper light theme (#F7F6F2 canvas, #18181B ink, vermilion #D94E1F accent) and Night Studio dark (#121316/#1C1E24, #FF6B35) — selectable in Settings, light default. Figma-style floating sidebar card on desktop, slim 44px header.
+- Typography: serif display headings, sans UI, monospace tabular numbers for dimensions/coords/scales/status.
+- Mobile thumb-zone: studio-switcher bottom bar (Trace|Draw|Ortho|Sheets|Tools), horizontally-scrollable tool dock, floating contextual pill (weight/layer/duplicate/delete) above the dock when a shape is tapped, project scale badge in header.
+- Samples on Home: 1st-Year Orthographic Block, Traced Floor Plan (calibrated), A2 Jury Presentation Board — one tap loads each.
+- Magnifier loupe: 132px zoom lens follows touch drags of Draw nodes/transforms and Trace perspective corners (60px+ above thumb).
+- Draw: floating Undo/Redo pill (top-left canvas), true-scale scale bar (0–1m–2m segments at current zoom), visual line-weight preview buttons (Proj/Vis/Cut bars) + weight bars in properties/layers, keyboard tool shortcuts (L/R/C/O/T/D/H/M/V/X/P), CAD command prompt incl. JOIN/ERASER/FILL states, beginner quick bar (always in Easy mode).
+- Sheets: gray-desk true sheet preview with drop shadow + red margin hairlines & cyan centre guides (non-printing).
+- Draw empty state: drafting illustration with Scan Hand Sketch / Start Blank Plan (1:100) / Open Sample Jury Sheet cards.
+- Tests: 90 pass.

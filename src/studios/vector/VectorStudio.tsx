@@ -8,7 +8,7 @@ import { parseDxf } from '../../core/geometry/dxf';
 import { shapesToDxf } from '../../core/geometry/dxfExport';
 import { shapeToSvg, shapesToSvg, parseSvg, gradientDef, shadowFilterDef } from '../../core/geometry/svg';
 
-interface Props { project: ArqoraProject; update: (fn:(p:ArqoraProject)=>ArqoraProject, label?:string)=>void; updateLive?: (fn:(p:ArqoraProject)=>ArqoraProject)=>void; pushUndo?: (label?:string)=>void; commitLive?: (label?:string)=>void; mode: string; notify:(m:string)=>void; onOpenTrace:()=>void; onUndo?:()=>void; }
+interface Props { project: ArqoraProject; update: (fn:(p:ArqoraProject)=>ArqoraProject, label?:string)=>void; updateLive?: (fn:(p:ArqoraProject)=>ArqoraProject)=>void; pushUndo?: (label?:string)=>void; commitLive?: (label?:string)=>void; mode: string; notify:(m:string)=>void; onOpenTrace:()=>void; onUndo?:()=>void; onRedo?:()=>void; onLoadSample?:()=>void; }
 
 const TOOLS: {id:Tool; label:string; icon:string; hint:string}[] = [
   {id:'select',label:'Select',icon:'↖',hint:'Click a shape to select. Shift-click adds more. Drag to move together.'},
@@ -35,7 +35,7 @@ const TOOLS: {id:Tool; label:string; icon:string; hint:string}[] = [
 ];
 
 const TOOL_GROUP: Record<string,string> = { select:'Edit', pan:'Edit', node:'Edit', eraser:'Edit', join:'Edit', line:'Basic', rect:'Basic', circle:'Basic', ellipse:'Basic', polygon:'Basic', pencil:'Basic', fill:'Basic', polyline:'Path', arc:'Path', bezier:'Path', freehand:'Path', text:'Annotate', dimension:'Annotate', leader:'Annotate', hatch:'Annotate', measure:'Annotate' };
-export default function VectorStudio({project, update, updateLive, pushUndo, commitLive, mode, notify, onOpenTrace, onUndo}: Props){
+export default function VectorStudio({project, update, updateLive, pushUndo, commitLive, mode, notify, onOpenTrace, onUndo, onRedo, onLoadSample}: Props){
   const tr=useT();
   const live = updateLive || update;
   const svgRef=useRef<SVGSVGElement>(null);
@@ -57,6 +57,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   const [angleLock,setAngleLock]=useState<'off'|'hv'|'45'>('off');
   const [typedDist,setTypedDist]=useState('');
   const [marquee,setMarquee]=useState<{x1:number;y1:number;x2:number;y2:number}|null>(null);
+  const [loupe,setLoupe]=useState<{cx:number;cy:number;wx:number;wy:number}|null>(null);
   const [joinFirst,setJoinFirst]=useState<{id:string;end:'start'|'end'}|null>(null);
   const [fillColor,setFillColor]=useState('#fee2e2');
   const [arrN,setArrN]=useState(3); const [arrDx,setArrDx]=useState(500);
@@ -123,6 +124,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
     if(longPressRef.current) clearTimeout(longPressRef.current);
     if(tool==='select'||tool==='node'){ const sx=e.clientX, sy=e.clientY; longPressRef.current=setTimeout(()=>{ const w0=toWorld({clientX:sx,clientY:sy}); for(let i2=project.shapes.length-1;i2>=0;i2--){ if(hitTest(project.shapes[i2],w0,10/view.k)){ setSelId(project.shapes[i2].id); const r=svgRef.current?.getBoundingClientRect(); setCtxMenu({x:sx-(r?.left||0),y:sy-(r?.top||0),id:project.shapes[i2].id}); break; } } },650); }
     const raw=toWorld(e); let p=snapped(raw); if(tool==='pencil') p=raw; setCursor(p);
+    if(e.pointerType==='touch' && dragRef.current && ['node','move','transform','rotate'].includes(dragRef.current.mode)) setLoupe({cx:e.clientX,cy:e.clientY,wx:p.x,wy:p.y});
     if(tool==='pan'){ dragRef.current={mode:'pan',start:raw,orig:null,nodeIdx:-1,shapeId:''}; return; }
     if(tool==='eraser'){ let hit=false; for(let i2=project.shapes.length-1;i2>=0;i2--){ if(hitTest(project.shapes[i2],p,18/view.k)){ const nm=project.shapes[i2].name; const id2=project.shapes[i2].id; update(pr=>({...pr,shapes:pr.shapes.filter(x=>x.id!==id2)})); hit=true; notify('Erased '+nm+'. Undo to restore.'); break; } } dragRef.current={mode:'eraser',start:p,orig:null,nodeIdx:-1,shapeId:''}; return; }
     if(tool==='fill'){ for(let i2=project.shapes.length-1;i2>=0;i2--){ const sh=project.shapes[i2]; if((sh.kind==='rect'||sh.kind==='polygon'||sh.kind==='hatch'||sh.kind==='ellipse'||sh.kind==='circle')&&hitTest(sh,p,18/view.k)){ update(pr=>({...pr,shapes:pr.shapes.map(x=>x.id===sh.id?{...x,fill:fillColor}:x)})); setSelId(sh.id); notify('Filled “'+sh.name+'”.'); return; } } notify('Fill needs a closed shape — click inside a rectangle, polygon or circle.'); return; }
@@ -179,6 +181,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
     if(pointersRef.current.has(e.pointerId)) pointersRef.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(pointersRef.current.size>=2&&pinchRef.current){ const pts=[...pointersRef.current.values()]; const d=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y); const cx=(pts[0].x+pts[1].x)/2, cy=(pts[0].y+pts[1].y)/2; const pr=pinchRef.current; if(pr.d>0&&d>0){ const svg=svgRef.current; const rect=svg?.getBoundingClientRect(); const scale=(rect? rect.width/ (1600/Math.max(0.05,view.k)) : 1); setView(v=>{ const nk=Math.max(0.05,Math.min(8,v.k*(d/pr.d))); return {x:v.x+(cx-pr.cx)/Math.max(0.05,v.k)*0.6, y:v.y+(cy-pr.cy)/Math.max(0.05,v.k)*0.6, k:nk}; }); } pinchRef.current={d,cx,cy}; return; }
     const raw=toWorld(e); let p=snapped(raw); if(tool==='pencil') p=raw; setCursor(p);
+    if(e.pointerType==='touch' && dragRef.current && ['node','move','transform','rotate'].includes(dragRef.current.mode)) setLoupe({cx:e.clientX,cy:e.clientY,wx:p.x,wy:p.y});
     const drag=dragRef.current;
     if(drag?.mode==='pan'){ setView(v=>({...v,x:v.x+(raw.x-drag.start.x),y:v.y+(raw.y-drag.start.y)})); drag.start=raw; return; }
     if((drag?.mode==='transform'||drag?.mode==='rotate')&&drag.origAll&&drag.center){
@@ -206,6 +209,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
     if(pointersRef.current.size===0&&tapRef.current){ const dt=Date.now()-tapRef.current.t; tapRef.current=null; if(dt<300){ onUndo?.(); notify('Undone (two-finger tap).'); } }
     const drag=dragRef.current; dragRef.current=null; if(drag?.mode==='move'||drag?.mode==='node'||drag?.mode==='transform'||drag?.mode==='rotate') commitLive?.('transform');
     if(drag?.mode==='marquee'&&marquee){ const hits=shapesInMarquee(project.shapes,marquee); const ids=hits.map(x=>x.id); setSelIds(e.shiftKey? [...new Set([...selIds,...ids])] : ids); if(ids.length) notify(ids.length+' shape(s) selected. Drag to move them together.'); setMarquee(null); }
+    setLoupe(null);
     if(drag?.mode==='freehand'&&draftPts.length>3){ const base={layerId:activeLayer,stroke,strokeWidthMm:weight,fill:'none',dash:''}; const pts = tool==='pencil'? chaikin(draftPts,2) : douglasPeucker(draftPts,1); commitShape(makeShape({...base,kind:'path',name: tool==='pencil'?'Pencil sketch':'Freehand',points:pts})); }
     setDraftPts(prev=> drag?.mode==='freehand'? []:prev);
   };
@@ -283,7 +287,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
 
   return (
     <div tabIndex={0} onKeyDown={onKey} aria-label="Vector studio canvas">
-      <div className="toolbar no-print" role="toolbar" aria-label="Drawing tools">
+      <div className="toolbar draw-toolbar no-print" role="toolbar" aria-label="Drawing tools">
         {TOOLS.filter(t=> mode==='advanced' || ['select','line','rect','circle','ellipse','pencil','eraser','fill','join','text','measure'].includes(t.id) || mode!=='beginner').map((t,ti,arr)=>{ const grp=TOOL_GROUP[t.id]||''; const prevGrp=ti>0? (TOOL_GROUP[arr[ti-1].id]||''):''; return (<>{grp!==prevGrp && <span className="tool-group-label" aria-hidden>{grp}</span>}
           <span key={t.id} style={{display:'inline-flex',gap:2}}><button className={`icon-btn ${tool===t.id?'active':''}`} title={`${t.label} — ${t.hint}`} aria-pressed={tool===t.id} onClick={()=>{ setTool(t.id); setDraftPts([]); try{ navigator.vibrate?.(8); }catch{} }}>{t.icon} {tr('tool.'+t.id)}</button><button className="icon-btn" style={{padding:'7px 8px'}} aria-label={`Favourite ${t.label}`} aria-pressed={favTools.includes(t.id)} title={favTools.includes(t.id)?'Remove from favourites':'Add to favourites ★'} onClick={()=>toggleFav(t.id)}>{favTools.includes(t.id)?'★':'☆'}</button></span></>); })}
         <span className="spacer"/>
@@ -293,6 +297,10 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
         <label style={{margin:0}}>Weight
           <select aria-label="Line weight" value={weight} onChange={e=>setWeight(+e.target.value)} style={{width:90,marginLeft:6}}>{LINE_WEIGHTS.map(w=><option key={w} value={w}>{w} mm</option>)}</select>
         </label>
+        <span className="row" style={{gap:4}} role="group" aria-label="Visual line weight preview (true relative thickness)">
+          {([['Proj',0.18,2],['Vis',0.5,5],['Cut',0.7,9]] as [string,number,number][]).map(([lab,wv,px])=>(
+            <button key={lab} className={`icon-btn ${weight===wv?'active':''}`} style={{display:'flex',flexDirection:'column',alignItems:'center',gap:3,minWidth:54}} onClick={()=>setWeight(wv)} title={`${lab} ${wv} mm`} aria-pressed={weight===wv}><span style={{display:'block',width:34,height:Math.max(1.5,px*(wv/0.5)*0.9),background:'currentColor'}}/><span style={{fontSize:10,lineHeight:1}}>{lab} {wv}</span></button>))}
+        </span>
         <input aria-label="Stroke colour" type="color" value={stroke} onChange={e=>setStroke(e.target.value)} style={{width:44,padding:2}} title="Stroke colour"/>
         <input aria-label="Fill colour" type="color" value={fillColor} onChange={e=>setFillColor(e.target.value)} style={{width:44,padding:2}} title="Fill colour (Fill tool bucket)"/>
         <select aria-label="Drawing scale" value={project.scale} onChange={e=>update(p=>({...p,scale:e.target.value}))} style={{width:92}} title="Drawing scale (paper = real / denominator)">{['1:1','1:2','1:5','1:10','1:20','1:50','1:100','1:200','1:500'].map(sc=><option key={sc}>{sc}</option>)}</select>
@@ -328,7 +336,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
           <svg ref={svgRef} viewBox={`${view.x} ${view.y} ${vbW} ${vbH}`} width="100%" height={560} style={{background:'var(--surface)',cursor: tool==='pan'?'grab':'crosshair',height:'min(560px,58dvh)'}}
             onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={e=>{ pointersRef.current.delete(e.pointerId); if(pointersRef.current.size<2) pinchRef.current=null; if(longPressRef.current) clearTimeout(longPressRef.current); }} onDoubleClick={onDouble} onWheel={onWheel} onContextMenu={e=>{ e.preventDefault(); const w=toWorld(e); for(let i=project.shapes.length-1;i>=0;i--){ if(hitTest(project.shapes[i],w,10/view.k)){ setSelId(project.shapes[i].id); const r=svgRef.current?.getBoundingClientRect(); setCtxMenu({x:e.clientX-(r?.left||0),y:e.clientY-(r?.top||0),id:project.shapes[i].id}); return; } } setCtxMenu(null); }} role="img" aria-label="Drawing canvas">
             <defs>
-              <pattern id="gridp" width="100" height="100" patternUnits="userSpaceOnUse"><path d="M100 0H0V100" fill="none" stroke="#e2e8f0" strokeWidth="1"/></pattern>
+              <pattern id="gridp" width="100" height="100" patternUnits="userSpaceOnUse"><path d="M100 0H0V100" fill="none" stroke="var(--gridline)" strokeWidth="1"/></pattern>
               <pattern id="hatch-brick" width="40" height="20" patternUnits="userSpaceOnUse"><path d="M0 10H40 M20 0V10 M0 20V10 M40 10V20" stroke="#374151" strokeWidth="1" fill="none"/></pattern>
               <pattern id="hatch-concrete" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M0 0L16 16 M16 0L0 16" stroke="#6b7280" strokeWidth="1"/></pattern>
               <pattern id="hatch-earth" width="24" height="16" patternUnits="userSpaceOnUse"><path d="M0 16L6 4L12 16L18 4L24 16" stroke="#92400e" strokeWidth="1" fill="none"/></pattern>
@@ -370,6 +378,14 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
             <button className="btn small danger" onClick={()=>{ setSelId(ctxMenu.id); setTimeout(delSel,0); setCtxMenu(null); }}>Delete</button>
             <button className="btn small secondary" onClick={()=>setCtxMenu(null)}>Close</button>
           </div>}
+          <div className="row no-print" style={{position:'absolute',left:10,top:10,zIndex:6,background:'var(--surface)',border:'1px solid var(--border)',borderRadius:999,padding:4}} role="toolbar" aria-label="Quick undo redo">
+            <button className="icon-btn small" onClick={onUndo} aria-label="Undo" title="Undo (Ctrl+Z)">↩</button>
+            <button className="icon-btn small" onClick={onRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)">↪</button>
+          </div>
+          {(()=>{ const clientW=svgRef.current?.clientWidth||800; const pxPerMm=clientW/Math.max(1,vbW); const cand=[100,250,500,1000,2000,5000,10000]; const seg=cand.reduce((best,c)=> Math.abs(c*pxPerMm-110)<Math.abs(best*pxPerMm-110)? c:best,1000); const segPx=Math.round(seg*pxPerMm); return <div className="no-print" style={{position:'absolute',left:12,bottom:44,zIndex:5,background:'var(--surface)',border:'1px solid var(--border)',borderRadius:10,padding:'6px 10px'}} aria-label={`Scale bar: segment ${seg} millimetres`}>
+            <div style={{display:'flex',height:8}}><span style={{width:segPx,background:'#1C1B17',display:'block'}}/><span style={{width:segPx,background:'#fff',border:'1px solid #1C1B17',display:'block'}}/></div>
+            <div className="mono" style={{display:'flex',justifyContent:'space-between',fontSize:10,marginTop:3}}><span>0</span><span>{seg>=1000? (seg/1000)+' m' : seg+' mm'}</span><span>{seg>=1000? (2*seg/1000)+' m' : (2*seg)+' mm'}</span></div>
+          </div>; })()}
           <div className="statusbar" style={{position:'absolute',left:0,right:0,bottom:0}} role="status" aria-label="Drawing status">
             <span style={{color:'#B4552D',fontWeight:700}}>{tool==='join'? (joinFirst?'JOIN: pick second endpoint':'JOIN: pick first endpoint (glowing dot)') : draftPts.length? (typedDist? 'Length: '+typedDist+' mm — Enter to place' : 'Specify next point (or type distance + Enter)') : tool==='eraser'? 'ERASER: click/drag over shapes' : tool==='fill'? 'FILL: click inside a closed shape' : tool==='pencil'? 'PENCIL: draw freely' : 'Command: pick a tool, then click / drag'}</span>
             <span>Cursor <strong>{cursor.x.toFixed(0)}, {cursor.y.toFixed(0)} mm</strong></span>
@@ -380,6 +396,13 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
             <span>{project.shapes.length} shapes</span>
             <span style={{marginLeft:'auto'}}>Zoom {Math.round(view.k*100)}% · {project.scale}</span>
           </div>
+{sel && <div className="mobile-context-pill" style={{position:'fixed',left:'50%',transform:'translateX(-50%)',bottom:'calc(72px + env(safe-area-inset-bottom))',zIndex:90,background:'var(--surface)',border:'1px solid var(--border)',borderRadius:999,padding:'6px 8px',gap:6,alignItems:'center',boxShadow:'0 10px 30px rgba(0,0,0,0.18)',maxWidth:'94vw',overflowX:'auto'}}>
+            <span className="muted small" style={{whiteSpace:'nowrap'}}>{sel.name}</span>
+            <select aria-label="Quick line weight" value={sel.strokeWidthMm} onChange={e=>mutateSel(x=>({...x,strokeWidthMm:+e.target.value}))} style={{width:84,minHeight:44}}>{LINE_WEIGHTS.map(w=><option key={w} value={w}>{w} mm</option>)}</select>
+            <select aria-label="Quick layer" value={sel.layerId} onChange={e=>mutateSel(x=>({...x,layerId:e.target.value}))} style={{width:110,minHeight:44}}>{project.layers.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select>
+            <button className="btn small secondary" style={{minHeight:44}} onClick={dupSel}>Duplicate</button>
+            <button className="btn small danger" style={{minHeight:44}} onClick={delSel}>Delete</button>
+          </div>}
           <div style={{position:'absolute',right:10,bottom:44}} className="row no-print">
             <button className="icon-btn" onClick={()=>setView(v=>({...v,k:Math.min(8,v.k*1.25)}))} aria-label="Zoom in">+</button>
             <button className="icon-btn" onClick={()=>setView(v=>({...v,k:Math.max(0.05,v.k*0.8)}))} aria-label="Zoom out">−</button>
@@ -403,7 +426,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
             <h4>{sel.name} <span className="chip">{sel.kind}</span>{selIds.length>1 && <span className="chip ok">{selIds.length} selected</span>}{sel.groupId && <span className="chip">group</span>}</h4>
             <div className="grid2" style={{gap:8}}>
               <div><label>Stroke</label><input type="color" value={sel.stroke.startsWith('#')?sel.stroke:'#111827'} onChange={e=>mutateSel(s=>({...s,stroke:e.target.value}))}/></div>
-              <div><label>Weight (mm)</label><select value={sel.strokeWidthMm} onChange={e=>mutateSel(s=>({...s,strokeWidthMm:+e.target.value}))}>{LINE_WEIGHTS.map(w=><option key={w} value={w}>{w}</option>)}</select></div>
+              <div><label>Weight (mm)</label><select value={sel.strokeWidthMm} onChange={e=>mutateSel(s=>({...s,strokeWidthMm:+e.target.value}))}>{LINE_WEIGHTS.map(w=><option key={w} value={w}>{w}</option>)}</select><span aria-hidden style={{display:'block',height:Math.max(1.5,sel.strokeWidthMm*7),background:'#1C1B17',marginTop:4,width:'100%'}}/></div>
               <div><label>Fill</label><select value={sel.fill} onChange={e=>mutateSel(s=>({...s,fill:e.target.value}))}><option value="none">None</option><option value="#111827">Solid black</option><option value="url(#hatch-brick)">Brick hatch</option><option value="url(#hatch-concrete)">Concrete hatch</option><option value="url(#hatch-earth)">Earth hatch</option><option value="url(#hatch-timber)">Timber hatch</option><option value="url(#hatch-glass)">Glass hatch</option><option value="url(#hatch-stone)">Stone hatch</option><option value="url(#hatch-insulation)">Insulation</option><option value="gradient">Gradient fill</option><option value="#fee2e2">Light red fill</option></select></div>
               {sel.fill==='gradient' && <div className="grid3" style={{gap:8}}><div><label>Gradient from</label><input type="color" value={sel.gradFrom||'#f59e0b'} onChange={e=>mutateSel(x=>({...x,gradFrom:e.target.value}))}/></div><div><label>Gradient to</label><input type="color" value={sel.gradTo||'#0f766e'} onChange={e=>mutateSel(x=>({...x,gradTo:e.target.value}))}/></div><div><label>Angle °</label><input type="number" value={sel.gradAngle??90} onChange={e=>mutateSel(x=>({...x,gradAngle:+e.target.value}))}/></div></div>}
             <label style={{display:'flex',gap:8,alignItems:'center',marginTop:8}}><input type="checkbox" style={{width:'auto'}} checked={!!sel.shadow} onChange={e=>mutateSel(x=>({...x,shadow:e.target.checked}))}/> Drop shadow</label>

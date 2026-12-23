@@ -45,3 +45,47 @@ export function buildDemoProject(): ArqoraProject {
   p.pages.push({ id: uid(), name: 'Ortho Sheet (auto)', size: 'A3', orientation: 'landscape', widthMm: 420, heightMm: 297, marginMm: 10, shapeIds: [], imageIds: [] });
   return p;
 }
+
+export type SampleKind = 'ortho' | 'traced' | 'jury';
+export const SAMPLES: { kind: SampleKind; label: string; desc: string }[] = [
+  { kind: 'ortho', label: 'Sample: 1st-Year Orthographic Block', desc: 'Stepped block with front/top/side views, dimensions and hidden lines — pinch, toggle layers, export.' },
+  { kind: 'traced', label: 'Sample: Traced Floor Plan', desc: 'A scanned-looking floor plan, already calibrated — see measured lengths and room areas.' },
+  { kind: 'jury', label: 'Sample: A2 Jury Presentation Board', desc: 'Concept + ortho sheets with title block, ready to present or print.' },
+];
+export function buildSample(kind: SampleKind): ArqoraProject {
+  if (kind === 'jury') {
+    const p = buildDemoProject();
+    p.name = 'Sample: A2 Jury Presentation Board';
+    p.pages = [
+      { id: uid(), name: 'Concept Board (A2)', size: 'A2', orientation: 'landscape', widthMm: 594, heightMm: 420, marginMm: 15, shapeIds: [], imageIds: [] },
+      { id: uid(), name: 'Ortho Sheet (A2)', size: 'A2', orientation: 'landscape', widthMm: 594, heightMm: 420, marginMm: 15, shapeIds: [], imageIds: [] },
+    ];
+    p.activePageId = p.pages[0].id;
+    return p;
+  }
+  if (kind === 'traced') {
+    const p = buildDemoProject();
+    p.name = 'Sample: Traced Floor Plan';
+    p.shapes = p.shapes.map(s => ({ ...s, name: s.name.startsWith('Trace') ? s.name : 'Trace: ' + s.name }));
+    p.calibration = { pxPerMm: 0.42, distanceMm: 4200, confidence: 0.88 };
+    p.scale = '1:100';
+    return p;
+  }
+  // ortho block sample
+  const p = newProject('Sample: 1st-Year Orthographic Block');
+  p.orthoBoxes = [
+    { id: uid(), name: 'Base Block', x: 0, y: 0, z: 0, w: 4000, d: 3000, h: 1200 },
+    { id: uid(), name: 'Upper Block', x: 1000, y: 800, z: 1200, w: 2000, d: 1400, h: 1800 },
+  ];
+  const rect = (name: string, x1: number, y1: number, x2: number, y2: number) => makeShape({ kind: 'rect', layerId: 'walls', name, points: [{ x: x1, y: y1 }, { x: x2, y: y2 }], strokeWidthMm: 0.5 });
+  const txt = (t: string, x: number, y: number) => makeShape({ kind: 'text', layerId: 'text', name: t, points: [{ x, y }, { x: x + 600, y }], text: t, fontSizeMm: 110 });
+  p.shapes = [
+    rect('Front: Base Block', 0, 1800, 4000, 3000), rect('Front: Upper Block', 1000, 0, 3000, 1800),
+    rect('Top: Base Block', 0, 3600, 4000, 6600), rect('Top: Upper Block', 1000, 4400, 3000, 5800),
+    rect('Side: Base Block', 4600, 1800, 7600, 3000), rect('Side: Upper Block', 5400, 0, 6800, 1800),
+    txt('FRONT VIEW', 1200, -350), txt('TOP VIEW', 1400, 3350), txt('SIDE VIEW', 5400, -350),
+    makeShape({ kind: 'dimension', layerId: 'dimensions', name: 'Overall width', points: [{ x: 0, y: 3250 }, { x: 4000, y: 3250 }], text: '4000', stroke: '#B45309' }),
+    makeShape({ kind: 'dimension', layerId: 'dimensions', name: 'Overall height', points: [{ x: -350, y: 0 }, { x: -350, y: 3000 }], text: '3000', stroke: '#B45309' }),
+  ];
+  return p;
+}

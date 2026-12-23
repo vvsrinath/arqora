@@ -255,3 +255,57 @@ body{ overflow-x:hidden; }
 @media (min-width:901px){ .sheets-grid{ grid-template-columns:1.6fr 1fr!important; } }
 .tool-group-label{ font-size:10px; letter-spacing:0.14em; text-transform:uppercase; color:#8A8578; font-weight:700; align-self:center; padding:0 4px 0 10px; border-left:1px solid #E9E3D6; margin-left:4px; }
 @media (max-width:760px){ .tool-group-label{ display:none; } }
+
+/* ===== Drafting Paper & Ink theme (v3.0) ===== */
+:root{
+  --bg:#F7F6F2; --surface:#FFFFFF; --surface2:#FAF9F5; --text:#18181B; --muted:#71706A; --border:#E2E0D8;
+  --accent:#D94E1F; --accent2:#B23E15; --accent-soft:#FBEAE3; --gridline:#D4D2C8;
+}
+[data-theme="dark"]{
+  --bg:#121316; --surface:#1C1E24; --surface2:#23252D; --text:#F2F2EF; --muted:#9BA0AA; --border:#2E313A;
+  --accent:#FF6B35; --accent2:#FF8A5C; --accent-soft:#3A241B; --gridline:#2E313A;
+  --danger:#FF7A66; --warn:#FFB35C; --ok:#8FD19A;
+}
+body{ background:var(--bg); font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; }
+h1,h2{ color:var(--text); }
+.card,.panel,.toolbar,.sidebar,.modal,.bottom-nav,.install-banner{ background:var(--surface); border-color:var(--border); }
+.btn{ background:var(--text); color:var(--bg); border-radius:999px; }
+.btn:hover{ background:var(--accent); }
+.btn.secondary{ background:var(--surface); color:var(--text); border-color:var(--border); }
+.btn.secondary:hover{ background:var(--surface2); }
+.icon-btn{ border-color:var(--border); background:var(--surface); color:var(--text); }
+.toolbar .icon-btn.active,.icon-btn.active{ background:var(--accent)!important; border-color:var(--accent)!important; color:#fff!important; }
+.nav-btn{ color:var(--text); }
+.nav-btn.active{ background:var(--accent-soft); box-shadow:inset 3px 0 0 var(--accent); color:var(--text); }
+a{ color:var(--accent); }
+:focus-visible{ outline-color:var(--accent); }
+input,select,textarea{ background:var(--surface); border-color:var(--border); color:var(--text); }
+input:focus,select:focus,textarea:focus{ border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+.chip{ background:var(--surface2); border-color:var(--border); color:var(--muted); }
+.statusbar{ background:var(--surface2); border-top:1px solid var(--border); color:var(--muted); font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace; }
+.statusbar strong{ color:var(--text); }
+.mono{ font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace; font-variant-numeric:tabular-nums; }
+.dyn-label{ font-family:ui-monospace,Menlo,Consolas,monospace; }
+/* Figma-style floating sidebar on desktop */
+@media (min-width:1101px){
+  .sidebar{ left:12px; top:12px; bottom:12px; width:232px; border-radius:16px; border:1px solid var(--border); box-shadow:0 8px 28px rgba(24,24,27,0.06); height:auto; }
+  .main{ margin-left:256px; }
+  .main > .app-header{ min-height:44px; align-items:center; }
+  .inspector-empty{ display:none!important; }
+}
+/* Sheets desk */
+.sheet-desk{ background:#E5E5E5; padding:18px; border-radius:16px; }
+[data-theme="dark"] .sheet-desk{ background:#17181C; }
+.sheet-paper{ box-shadow:0 8px 24px rgba(0,0,0,0.08); }
+.margin-guide{ position:absolute; border:1px dashed rgba(214,51,108,0.55); pointer-events:none; }
+.margin-guide-c{ position:absolute; background:rgba(6,182,212,0.35); pointer-events:none; }
+/* Mobile studio switcher + tool dock */
+@media (max-width:760px){
+  .draw-toolbar{ flex-wrap:nowrap!important; overflow-x:auto; scrollbar-width:none; }
+  .draw-toolbar::-webkit-scrollbar{ display:none; }
+  .mobile-context-pill{ display:flex!important; }
+  .mobile-scale-badge{ display:inline-flex!important; }
+}
+.mobile-context-pill{ display:none; }
+.mobile-scale-badge{ display:none; }
+.loupe{ position:fixed; z-index:120; width:132px; height:132px; border-radius:50%; border:3px solid var(--accent); box-shadow:0 10px 30px rgba(0,0,0,0.30); overflow:hidden; pointer-events:none; background:#fff; transform:translate(-50%,-118%); }

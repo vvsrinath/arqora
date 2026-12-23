@@ -47,7 +47,7 @@ export default function TraceStudio({project, update, notify}:Props){
   const [sheet,setSheet]=useState('A3'); const [calA,setCalA]=useState<Vec|null>(null); const [calB,setCalB]=useState<Vec|null>(null); const [calMm,setCalMm]=useState(1000);
   const [overlay,setOverlay]=useState(0.6); const [quality,setQuality]=useState<PhotoQuality|null>(null); const [compare,setCompare]=useState<'overlay'|'split'|'original'|'vector'>('overlay');
   const [generatedIds,setGeneratedIds]=useState<string[]>([]);
-  const [stitchAxis,setStitchAxis]=useState<'h'|'v'>('h'); const stitchRef=useRef<HTMLInputElement>(null);
+  const [stitchAxis,setStitchAxis]=useState<'h'|'v'>('h'); const [cornerLoupe,setCornerLoupe]=useState<{cx:number;cy:number;fx:number;fy:number}|null>(null); const stitchRef=useRef<HTMLInputElement>(null);
   const [pdfPages,setPdfPages]=useState(0); const [pdfPage,setPdfPage]=useState(1); const pdfBufRef=useRef<ArrayBuffer|null>(null); const activeWorkerRef=useRef<Worker|null>(null); const cancelledRef=useRef(false);
   const canvasRef=useRef<HTMLCanvasElement>(null); const wrapRef=useRef<HTMLDivElement>(null); const fileRef=useRef<HTMLInputElement>(null); const camRef=useRef<HTMLInputElement>(null);
 
@@ -241,8 +241,8 @@ export default function TraceStudio({project, update, notify}:Props){
   const deleteTrace=()=>{ update(p=>({...p,shapes:p.shapes.filter(s=>!generatedIds.includes(s.id))})); setGeneratedIds([]); notify('Trace shapes removed.'); };
 
   const onCornerDown=(idx:number)=>(e:React.PointerEvent)=>{ e.preventDefault(); setDragIdx(idx); (e.target as Element).setPointerCapture?.(e.pointerId); };
-  const onWrapMove=(e:React.PointerEvent)=>{ if(dragIdx===null||!img||!wrapRef.current) return; const r=wrapRef.current.getBoundingClientRect(); const scaleX=img.width/r.width, scaleY=img.height/r.height; const x=(e.clientX-r.left)*scaleX, y=(e.clientY-r.top)*scaleY; setCorners(cs=> cs? cs.map((c,i)=> i===dragIdx? {x:Math.max(0,Math.min(img.width,x)),y:Math.max(0,Math.min(img.height,y))}:c):cs); };
-  const onWrapUp=()=>setDragIdx(null);
+  const onWrapMove=(e:React.PointerEvent)=>{ if(dragIdx===null||!img||!wrapRef.current) return; const r=wrapRef.current.getBoundingClientRect(); const scaleX=img.width/r.width, scaleY=img.height/r.height; const x=(e.clientX-r.left)*scaleX, y=(e.clientY-r.top)*scaleY; setCorners(cs=> cs? cs.map((c,i)=> i===dragIdx? {x:Math.max(0,Math.min(img.width,x)),y:Math.max(0,Math.min(img.height,y))}:c):cs); if(e.pointerType==='touch') setCornerLoupe({cx:e.clientX,cy:e.clientY,fx:Math.max(0,Math.min(1,x/img.width)),fy:Math.max(0,Math.min(1,y/img.height))}); };
+  const onWrapUp=()=>{ setDragIdx(null); setCornerLoupe(null); };
 
   const calDistPx = calA&&calB? dist(calA,calB):0;
   const applyCal=()=>{ if(!calA||!calB||calMm<=0) return notify('Pick two points and enter a known distance.'); const px=calDistPx; const pxPerMm=px/calMm; update(p=>({...p,calibration:{pxPerMm,distanceMm:calMm,confidence: corners?0.85:0.5}})); notify(`Calibrated: ${pxPerMm.toFixed(3)} px per mm. Confidence ${corners?'high (perspective corrected)':'low — perspective not corrected yet'}. Trace shapes use sheet-size mapping; recalibrate after re-tracing if you change sheet size.`); };
@@ -292,6 +292,10 @@ export default function TraceStudio({project, update, notify}:Props){
               </svg>}
             </div>
           )}
+          {cornerLoupe && img && <div className="loupe" style={{left:cornerLoupe.cx,top:cornerLoupe.cy}} aria-hidden="true">
+            <img src={img.src} alt="" style={{position:'absolute',width:'300%',height:'300%',maxWidth:'none',left:`${-(cornerLoupe.fx*300-50)}%`,top:`${-(cornerLoupe.fy*300-50)}%`}}/>
+            <span style={{position:'absolute',left:'50%',top:'50%',width:2,height:2,background:'#D94E1F',transform:'translate(-50%,-50%)'}}/>
+          </div>}
           <p className="muted small">Drag numbered corners onto the sheet corners. Content inside is warped to a flat {sheet} rectangle — nothing is cropped silently; the warp uses exactly your 4 corners.</p>
           <div className="row wrap"><button className="btn small secondary" onClick={()=> corners&&setCorners([{x:20,y:20},{x:img!.width-20,y:20},{x:img!.width-20,y:img!.height-20},{x:20,y:img!.height-20}])} disabled={!img}>Reset to full photo</button><button className="btn small secondary" disabled={!img} onClick={()=>rotateImage(-1)}>↺ Rotate -90°</button>
           <button className="btn small secondary" disabled={!img} onClick={()=>rotateImage(1)}>↻ Rotate +90°</button>

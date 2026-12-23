@@ -488,3 +488,13 @@ describe('pan-india rules engine',()=>{
     expect(auditHash({f:1.6})).toBe(auditHash({f:1.6}));
   });
 });
+
+import { buildSample, SAMPLES } from '../src/core/demo';
+describe('home samples (blank-canvas cure)',()=>{
+  it('three samples build with content',()=>{
+    expect(SAMPLES.map(s=>s.kind)).toEqual(['ortho','traced','jury']);
+    const o=buildSample('ortho'); expect(o.orthoBoxes.length).toBe(2); expect(o.shapes.some(s=>s.name.includes('FRONT'))).toBe(true);
+    const t=buildSample('traced'); expect(t.calibration).toBeTruthy(); expect(t.shapes.every(s=>s.name.startsWith('Trace')||s.name.startsWith('Trace:'))).toBe(true);
+    const j=buildSample('jury'); expect(j.pages.length).toBe(2); expect(j.pages[0].size).toBe('A2');
+  });
+});
