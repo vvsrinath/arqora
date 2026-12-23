@@ -5,6 +5,17 @@ import { useT } from '../../core/i18n';
 
 interface Props { project: ArqoraProject; update:(fn:(p:ArqoraProject)=>ArqoraProject)=>void; notify:(m:string)=>void; }
 
+export interface FitRow { den: number; viewWmm: number; viewHmm: number; totalWmm: number; totalHmm: number; fits: boolean; }
+export function computeFit(realWm: number, realHm: number, views: number, usableWmm: number, usableHmm: number, gapMm = 10): FitRow[] {
+  const cols = Math.max(1, Math.ceil(Math.sqrt(Math.max(1, views))));
+  const rows = Math.max(1, Math.ceil(Math.max(1, views) / cols));
+  return [20, 50, 100, 200, 500].map(den => {
+    const viewWmm = (realWm * 1000) / den, viewHmm = (realHm * 1000) / den;
+    const totalWmm = cols * viewWmm + (cols - 1) * gapMm;
+    const totalHmm = rows * viewHmm + (rows - 1) * gapMm;
+    return { den, viewWmm, viewHmm, totalWmm, totalHmm, fits: totalWmm <= usableWmm && totalHmm <= usableHmm };
+  });
+}
 export function stairCalc(riser:number, tread:number, floors:number){ const going=2*riser+tread; return {going, pitch: Math.atan2(riser,tread)*180/Math.PI, steps: Math.ceil(floors/riser), goingOK: going>=550&&going<=700}; }
 export function fsiCalc(plot:number, built:number, floors:number){ const far=built/plot; return {far, fsiPercent: far*100}; }
 export function solarPos(lat:number, dayOfYear:number, hour:number){
@@ -38,6 +49,10 @@ export default function UtilitiesStudio({project, update, notify}:Props){
   const [lat,setLat]=useState(13.08); const [doy,setDoy]=useState(172); const [hour,setHour]=useState(12);
   const [northAngle,setNorthAngle]=useState(0);
   const [compKB,setCompKB]=useState(0);
+  const [fitIn,setFitIn]=useState({w:15,h:10,views:3,sheet:'A1',margin:10,tbH:35});
+  const fitDims: Record<string,[number,number]> = { A0:[841,1189], A1:[594,841], A2:[420,594], A3:[297,420], A4:[210,297] };
+  const fitRows = (()=>{ const [sw0,sh0]=fitDims[fitIn.sheet]||fitDims.A1; const land=sw0<sh0; const sw=land? sh0:sw0, sh=land? sw0:sh0; const usableW=sw-fitIn.margin*2, usableH=sh-fitIn.margin*2-fitIn.tbH; return {rows: computeFit(fitIn.w,fitIn.h,fitIn.views,usableW,usableH), usableW, usableH, sw, sh}; })();
+  const bestFit = fitRows.rows.filter(r=>r.fits).sort((a,b)=>a.den-b.den)[0];
   const [mergeFiles,setMergeFiles]=useState<{id:string;name:string;buf:ArrayBuffer;size:number}[]>([]);
   const [targetMB,setTargetMB]=useState(10); const [mergeResult,setMergeResult]=useState<string|null>(null);
   const [juris,setJuris]=useState(()=>{ try{ return JSON.parse(localStorage.getItem('arqora:jurisdiction')||'{"name":"","source":"","version":""}'); }catch{ return {name:'',source:'',version:''}; } });
@@ -54,6 +69,22 @@ export default function UtilitiesStudio({project, update, notify}:Props){
   return <div>
     <div className="card" style={{marginBottom:14}}><h2 style={{marginTop:0}}>{tr('utilities.title')}</h2><p className="muted">Educational calculations with assumptions shown. Jurisdiction-specific regulation profiles (with source + version) must be added by your institution before any “compliance” claim — ARQORA never labels a design legally compliant from these helpers alone.</p></div>
     <div className="grid3">
+      <div className="panel" style={{borderColor: bestFit? '#7A9B7E':'#E7C9C0'}}><h4>🎯 Will it fit? — exam sheet simulator</h4>
+        <p className="muted small">Wrong scale = ruined exam sheet. Enter your drawing and sheet — green is the largest scale that fits inside the border + title block.</p>
+        <div className="grid2" style={{gap:8}}>
+          <div><label>Drawing width (m)</label><input type="number" value={fitIn.w} onChange={e=>setFitIn({...fitIn,w:Math.max(0.1,+e.target.value||0)})}/></div>
+          <div><label>Drawing height (m)</label><input type="number" value={fitIn.h} onChange={e=>setFitIn({...fitIn,h:Math.max(0.1,+e.target.value||0)})}/></div>
+          <div><label>Number of views</label><input type="number" min={1} max={12} value={fitIn.views} onChange={e=>setFitIn({...fitIn,views:Math.max(1,+e.target.value||1)})}/></div>
+          <div><label>Sheet (landscape)</label><select value={fitIn.sheet} onChange={e=>setFitIn({...fitIn,sheet:e.target.value})}>{Object.keys(fitDims).map(k=><option key={k}>{k}</option>)}</select></div>
+          <div><label>Margin (mm)</label><input type="number" value={fitIn.margin} onChange={e=>setFitIn({...fitIn,margin:Math.max(0,+e.target.value||0)})}/></div>
+          <div><label>Title-block height (mm)</label><input type="number" value={fitIn.tbH} onChange={e=>setFitIn({...fitIn,tbH:Math.max(0,+e.target.value||0)})}/></div>
+        </div>
+        <p className="muted small">Usable: {fitRows.usableW.toFixed(0)} × {fitRows.usableH.toFixed(0)} mm on {fitIn.sheet} landscape ({fitRows.sw}×{fitRows.sh} mm)</p>
+        <table aria-label="Scale fit results"><thead><tr><th>Scale</th><th>Each view on paper</th><th>All views</th><th>Fits?</th></tr></thead><tbody>
+          {fitRows.rows.map(r=><tr key={r.den} style={bestFit&&r.den===bestFit.den?{background:'#E6EDE4',fontWeight:700}:undefined}><td>1:{r.den}</td><td>{(r.viewWmm/10).toFixed(1)} × {(r.viewHmm/10).toFixed(1)} cm</td><td>{(r.totalWmm/10).toFixed(1)} × {(r.totalHmm/10).toFixed(1)} cm</td><td>{r.fits? <span className="chip ok">{bestFit&&r.den===bestFit.den?'✓ BEST FIT':'Fits'}</span> : <span className="chip err">Overflows border/title block</span>}</td></tr>)}
+        </tbody></table>
+        {bestFit? <p className="small" style={{marginTop:8}}>✅ Use <strong>1:{bestFit.den}</strong> — every view is {(bestFit.viewWmm/10).toFixed(1)} × {(bestFit.viewHmm/10).toFixed(1)} cm on paper.</p> : <p className="small" style={{marginTop:8}}>⚠ Even 1:500 overflows — use a bigger sheet or split views across sheets.</p>}
+      </div>
       <div className="panel"><h4>1 · Scale calibrator</h4>
         <label>Measured on paper/screen (mm)</label><input type="number" value={scalePaper} onChange={e=>setScalePaper(+e.target.value)}/>
         <label style={{marginTop:8}}>Scale denominator (1 : X)</label><input type="number" value={scaleDen} onChange={e=>setScaleDen(+e.target.value)}/>

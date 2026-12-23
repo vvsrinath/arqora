@@ -176,3 +176,12 @@
 - Fixed template placeholder coordinates to page-mm space (were off-sheet at y=800) and hardened pointer capture (selection set before capture, try/catch).
 - crates/* domain libraries now real tested Rust (image-processing, sketch-tracer, orthographic-engine, pdf-preflight); geometry-kernel WASM gained denoise (34.4 KB). README limitations rewritten to current truth.
 - Tests: 80 pass (npm) + 10 cargo tests.
+
+## 2.7.0 — Class presets, Will-It-Fit simulator, orthographic tutor, site auto-dimension
+- Shareable class preset: Campus "30-second title block" (college/department/subject code/roll no/sheet no/projection, saved locally) + Share Class Preset link (?preset= base64url JSON: sheet size, margins, scale, title-block fields) — opening the link pre-fills any student's app (pending preset applied on project load, URL cleaned).
+- Neutral presets shipped: "Indian University Standard (First-Angle, ISO A1/A2)" and "Portfolio / Concept Board (Borderless)" — generic, unverified-labelled, no college names hardcoded anywhere.
+- Utilities "Will it fit?" simulator: real drawing W×H (m) × views × sheet → per-scale paper sizes, green BEST FIT (largest fitting standard scale), overflow warnings vs border+title block.
+- Orthographic Lab construction slider (Steps 1–5): bounding box → front → top → 45° miter side transfer → hidden dashed lines, with step explanations; scrubbing reveals/hides each stage.
+- Trace 1-tap site measure: after 1-line calibration, auto-dimensions every traced room (longest wall in m + floor area m²/ft²-labelled text) using calibration factor (fallbacks to drawing scale, labelled).
+- DXF export already shipped in 2.6.0 (AutoCAD bridge) — unchanged.
+- Tests: 84 pass.

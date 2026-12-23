@@ -45,6 +45,7 @@ export default function OrthoStudio({project, update, notify, goSheets}:Props){
   const [tab,setTab]=useState<'views'|'iso'|'2to3'|'section'>('views');
   const [cutX,setCutX]=useState(1500);
   const [planCut,setPlanCut]=useState<number|null>(null); const [wallH,setWallH]=useState(3000);
+  const [step,setStep]=useState(5);
   const [manual,setManual]=useState<{frontH:string;sideH:string;frontW:string;topW:string;depthD:string;topD:string}>({frontH:'',sideH:'',frontW:'',topW:'',depthD:'',topD:''});
   const [ext,setExt]=useState({fw:3000,fh:3000,tw:3000,td:2000});
   const issues=useMemo(()=> validateBoxes(project.orthoBoxes, {
@@ -93,6 +94,8 @@ export default function OrthoStudio({project, update, notify, goSheets}:Props){
     update(p=>({...p,shapes:[...p.shapes,...shapes],pages:[...p.pages,np],activePageId:np.id}));
     notify(`A3 sheet “Ortho Sheet (auto)” created with Front/Top/Side views (${project.projection}-angle). Opening Sheets — check preflight, then print.`); goSheets?.();
   };
+  const boundingRect=(rects:{x:number;y:number;w:number;h:number;name:string;boxId:string}[])=>{ if(!rects.length) return rects; const x1=Math.min(...rects.map(r=>r.x)), y1=Math.min(...rects.map(r=>r.y)), x2=Math.max(...rects.map(r=>r.x+r.w)), y2=Math.max(...rects.map(r=>r.y+r.h)); return [{boxId:'bounding',name:'Overall (W×H)',x:x1,y:y1,w:x2-x1,h:y2-y1}]; };
+  const edgesFor=(e:ProjEdge[])=> step>=5? e : e.filter(x=>!x.hidden);
   const projSymbol = project.projection==='first' ? '1st-angle ⌀⊙' : '3rd-angle ⌀⊙↔';
 
   return <div>
@@ -112,13 +115,22 @@ export default function OrthoStudio({project, update, notify, goSheets}:Props){
       </div>
     </div>
 
+    {tab==='views' && <div className="card" style={{marginBottom:14}}>
+      <div className="row wrap"><strong>🎓 Exam construction tutor</strong><span className="chip">Step {step} of 5</span>
+        <button className="btn small secondary" onClick={()=>setStep(s2=>Math.max(1,s2-1))} disabled={step<=1}>‹ Prev step</button>
+        <input type="range" min={1} max={5} step={1} value={step} onChange={e=>setStep(+e.target.value)} aria-label="Construction step" style={{flex:1,minWidth:160}}/>
+        <button className="btn small secondary" onClick={()=>setStep(s2=>Math.min(5,s2+1))} disabled={step>=5}>Next step ›</button>
+        <button className="btn small secondary" onClick={()=>setStep(5)}>Show all (answer)</button></div>
+      <p className="muted small" style={{marginTop:8}}>{['1 · Bounding box — mark the overall width × height × depth extents in every view. Nothing else yet.', '2 · Front view — project width & height first; this is your datum view.', '3 · Top view — transfer the width down from the front view (vertical projectors).', '4 · 45° miter transfer — depth goes from top view, around the 45° miter line, into the side view.', '5 · Hidden lines — dashed: edges behind nearer faces. The finished answer.'][step-1]}</p>
+      <div className="row wrap" aria-hidden>{[1,2,3,4,5].map(n=><span key={n} className={`chip ${step>=n?'ok':''}`}>{n}</span>)}</div>
+    </div>}
     {tab==='views' && <>
       <div className="grid2">
-        <ViewSvg title={tr('ortho.front')} rects={front} heightMm={maxH} projSymbol={projSymbol} edges={projectedEdges(project.orthoBoxes,'front')}/>
-        <ViewSvg title={tr('ortho.top')} rects={top} heightMm={maxH} projSymbol={projSymbol} edges={projectedEdges(project.orthoBoxes,'top')}/>
+        <ViewSvg title={tr('ortho.front')} rects={step>=2? front: boundingRect(front)} heightMm={maxH} projSymbol={projSymbol} edges={step>=2? edgesFor(projectedEdges(project.orthoBoxes,'front')): undefined}/>
+        <ViewSvg title={tr('ortho.top')} rects={step>=3? top: boundingRect(top)} heightMm={maxH} projSymbol={projSymbol} edges={step>=3? edgesFor(projectedEdges(project.orthoBoxes,'top')): undefined}/>
       </div>
       <div className="grid2" style={{marginTop:14}}>
-        <ViewSvg title={project.projection==='first'?'Left-side view (placed right of front)':'Left-side view (placed left of front)'} rects={side} heightMm={maxH} projSymbol={projSymbol} edges={projectedEdges(project.orthoBoxes,'side')}/>
+        <ViewSvg title={project.projection==='first'?'Left-side view (placed right of front)':'Left-side view (placed left of front)'} rects={step>=4? side: boundingRect(side)} heightMm={maxH} projSymbol={projSymbol} edges={step>=4? edgesFor(projectedEdges(project.orthoBoxes,'side')): undefined}/>
         <div className="panel">
           <h4>45° miter &amp; alignment</h4>
           <svg viewBox="0 0 400 200" width="100%" height={150} style={{background:'var(--surface2)',borderRadius:10}} role="img" aria-label="45 degree miter guide">
@@ -144,9 +156,9 @@ export default function OrthoStudio({project, update, notify, goSheets}:Props){
     </>}
 
     {tab==='views' && <div className="grid2" style={{marginTop:14}}>
-        <ViewSvg title="Bottom view (looking up)" rects={bottom} heightMm={maxH} projSymbol={projSymbol} edges={projectedEdges(project.orthoBoxes,'bottom')}/>
-        <ViewSvg title="Rear view (from behind)" rects={rear} heightMm={maxH} projSymbol={projSymbol} edges={projectedEdges(project.orthoBoxes,'rear')}/>
-        <ViewSvg title="Right-side view" rects={right} heightMm={maxH} projSymbol={projSymbol} edges={projectedEdges(project.orthoBoxes,'right')}/>
+        <ViewSvg title="Bottom view (looking up)" rects={step>=5? bottom: boundingRect(bottom)} heightMm={maxH} projSymbol={projSymbol} edges={step>=5? edgesFor(projectedEdges(project.orthoBoxes,'bottom')): undefined}/>
+        <ViewSvg title="Rear view (from behind)" rects={step>=5? rear: boundingRect(rear)} heightMm={maxH} projSymbol={projSymbol} edges={step>=5? edgesFor(projectedEdges(project.orthoBoxes,'rear')): boundingRect(rear).map(r=>r) && undefined}/>
+        <ViewSvg title="Right-side view" rects={step>=5? right: boundingRect(right)} heightMm={maxH} projSymbol={projSymbol} edges={step>=5? edgesFor(projectedEdges(project.orthoBoxes,'right')): undefined}/>
         <div className="panel"><h4>All six directions</h4><p className="muted small">Front, back (rear), left, right, top and bottom are all generated from the same boxes with hidden lines dashed. In first-angle the left-side view is placed right of front (and vice versa for third) — the Views tab layout follows your projection setting; use “Make A3 sheet” to lay them out on paper.</p></div>
       </div>}
     {tab==='iso' && <div className="card">

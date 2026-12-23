@@ -10,6 +10,26 @@ import { useT } from '../../core/i18n';
 import { simplifyPointsWasm, loadKernel, sauvolaWasm, thinWasm, bradleyWasm, enhanceWasm, denoiseWasm } from '../../core/wasm/kernel';
 const loadKernelExport = loadKernel;
 
+export interface RoomDim { name: string; longestM: number; areaM2: number; centroid: {x:number;y:number}; edge: [{x:number;y:number},{x:number;y:number}] }
+export function tracedRoomDims(shapes: {kind:string;name:string;points:{x:number;y:number}[]}[], factor: number): RoomDim[] {
+  const out: RoomDim[] = [];
+  for (const sh of shapes) {
+    if (sh.kind !== 'rect' && sh.kind !== 'polygon' && sh.kind !== 'polyline') continue;
+    const pts = sh.points;
+    if (pts.length < 2) continue;
+    // rect -> corners
+    let corners = pts;
+    if (sh.kind === 'rect') { const xs = pts.map(q => q.x), ys = pts.map(q => q.y); const x1 = Math.min(...xs), x2 = Math.max(...xs), y1 = Math.min(...ys), y2 = Math.max(...ys); corners = [{x:x1,y:y1},{x:x2,y:y1},{x:x2,y:y2},{x:x1,y:y2}]; }
+    let area2 = 0; for (let i = 0; i < corners.length; i++) { const a = corners[i], b = corners[(i + 1) % corners.length]; area2 += a.x * b.y - b.x * a.y; }
+    const areaPaperMm2 = Math.abs(area2 / 2);
+    let longest = 0, edge: RoomDim['edge'] = [corners[0], corners[1] || corners[0]];
+    const n = sh.kind === 'rect' || sh.kind === 'polygon' ? corners.length : corners.length - 1;
+    for (let i = 0; i < n; i++) { const a = corners[i], b = corners[(i + 1) % corners.length]; const d = Math.hypot(b.x - a.x, b.y - a.y); if (d > longest) { longest = d; edge = [a, b]; } }
+    const cen = corners.reduce((acc, q) => ({ x: acc.x + q.x / corners.length, y: acc.y + q.y / corners.length }), { x: 0, y: 0 });
+    out.push({ name: sh.name, longestM: (longest * factor) / 1000, areaM2: (areaPaperMm2 * factor * factor) / 1e6, centroid: cen, edge });
+  }
+  return out;
+}
 interface Props { project: ArqoraProject; update:(fn:(p:ArqoraProject)=>ArqoraProject,label?:string)=>void; notify:(m:string)=>void; }
 
 export default function TraceStudio({project, update, notify}:Props){
@@ -321,6 +341,25 @@ export default function TraceStudio({project, update, notify}:Props){
             <button className="btn small secondary" onClick={()=>{setCalA(null);setCalB(null);}}>Reset points</button>
           </div>
           {project.calibration && <p className="muted small">Saved: {project.calibration.pxPerMm.toFixed(3)} px/mm · distance {project.calibration.distanceMm} mm · confidence {(project.calibration.confidence*100).toFixed(0)}%</p>}
+          <div style={{marginTop:12,borderTop:'1px solid var(--border)',paddingTop:12}}>
+            <strong>1-tap site measure</strong> <span className="muted small">— tap one wall above (calibration), then auto-dimension every traced room: longest wall length + floor area.</span>
+            <div style={{marginTop:8}}><button className="btn small" onClick={()=>{
+              const pool = generatedIds.length? project.shapes.filter(x=>generatedIds.includes(x.id)) : project.shapes.filter(x=>x.kind==='rect'||x.kind==='polygon');
+              if(!pool.length){ notify('Trace a sketch first (Step 4) so there are rooms to measure.'); return; }
+              const [swMm] = SHEETS[sheet];
+              const factor = project.calibration ? 1000/(swMm*project.calibration.pxPerMm) : (parseInt((project.scale||'1:50').split(':')[1]||'50',10)||50);
+              const rooms = tracedRoomDims(pool, factor);
+              if(!rooms.length){ notify('No closed rooms found in the traced shapes.'); return; }
+              const newShapes:any[] = [];
+              for(const r of rooms){
+                newShapes.push(makeShape({kind:'dimension',layerId:'dimensions',name:'Wall '+r.name,points:[r.edge[0],r.edge[1]],text:r.longestM.toFixed(2)+' m',stroke:'#b45309'}));
+                newShapes.push(makeShape({kind:'text',layerId:'text',name:r.name+' area',points:[r.centroid,{x:r.centroid.x+300,y:r.centroid.y}],text:r.areaM2.toFixed(1)+' m²',fontSizeMm:60,stroke:'#111827'}));
+              }
+              update(pr=>({...pr,shapes:[...pr.shapes,...newShapes]}));
+              notify(`Auto-dimensioned ${rooms.length} room(s) ×${factor.toFixed(2)}: `+rooms.map(r=>`${r.name} ${r.longestM.toFixed(1)}m / ${r.areaM2.toFixed(1)}m²`).join(', '));
+            }}>📐 Auto-dimension traced rooms</button>
+            <span className="muted small" style={{marginLeft:8}}>{project.calibration? 'Uses your 1-line calibration above.' : 'No calibration yet — uses drawing scale '+project.scale+'. Calibrate for true site sizes.'}</span></div>
+          </div>
           <p className="muted small">Suggested scales: 1:1 · 1:2 · 1:5 · 1:10 · 1:20 · 1:50 · 1:100 · 1:200 · 1:500 — enter the real mm distance between your two marks; ARQORA stores the conversion.</p>
         </> : <p className="muted">Clean an image first, then pick two points here.</p>}
         <div className="row wrap" style={{marginTop:10}}>

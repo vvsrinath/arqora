@@ -436,3 +436,28 @@ describe('DXF export (AutoCAD bridge)',()=>{
     const m=dxf.match(/50\n([-\d.]+)/); expect(m).toBeTruthy(); const a=parseFloat(m![1]); expect(a).toBeGreaterThanOrEqual(0); expect(a).toBeLessThan(360);
   });
 });
+
+import { encodePreset, decodePreset, applyPresetToProject } from '../src/core/preset';
+import { computeFit } from '../src/studios/utilities/UtilitiesStudio';
+import { tracedRoomDims } from '../src/studios/trace/TraceStudio';
+describe('class preset + fit simulator + site measure',()=>{
+  it('preset round-trips unicode + applies to project',()=>{
+    const p={college:'St. Mary’s College — Trichy',department:'Architecture',subjectCode:'AR-301',rollNo:'21ARC045',sheetNo:'3',projection:'third' as const,scale:'1:100',sheetSize:'A2',orientation:'landscape' as const,marginMm:15};
+    const enc=encodePreset(p); const dec=decodePreset(enc); expect(dec).toEqual(p);
+    const proj=applyPresetToProject(newProject('T'), dec!);
+    expect(proj.projection).toBe('third'); expect(proj.scale).toBe('1:100'); expect(proj.student.rollNo).toBe('21ARC045');
+    const pg=proj.pages[0]; expect(pg.size).toBe('A2'); expect(pg.widthMm).toBe(594); expect(pg.marginMm).toBe(15);
+    expect(proj.subjects[0]?.subjectCode).toBe('AR-301'); expect(proj.subjects[0]?.sheetNumber).toBe('3');
+  });
+  it('bad preset string decodes null',()=>{ expect(decodePreset('!!!notbase64!!!')).toBeNull(); });
+  it('fit: 15x10m 3 views on A1 landscape best is 1:50',()=>{
+    const rows=computeFit(15,10,3,821,539,10);
+    const r50=rows.find(r=>r.den===50)!; expect(r50.fits).toBe(true); expect(r50.viewWmm).toBe(300);
+    const r20=rows.find(r=>r.den===20)!; expect(r20.fits).toBe(false); // 750mm per view x2 cols overflows
+  });
+  it('traced rooms: longest wall + area at factor x50',()=>{
+    const shapes=[{kind:'rect',name:'Room',points:[{x:0,y:0},{x:60,y:40}]}];
+    const [r]=tracedRoomDims(shapes as any,50);
+    expect(r.longestM).toBeCloseTo(3,5); expect(r.areaM2).toBeCloseTo(6,5);
+  });
+});

@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import type { ArqoraProject, Institution } from '../../core/model/types';
 import { uid, defaultStudent } from '../../core/model/types';
 import { STANDARDS, customStandards, saveCustomStandards, type StandardsProfile } from '../../standards/profiles';
+import { encodePreset, type ClassPreset } from '../../core/preset';
 import { useT } from '../../core/i18n';
 
 
@@ -13,6 +14,48 @@ export const SAMPLE_TEMPLATES: Omit<Institution,'id'>[] = [
 
 interface Props { project: ArqoraProject; institutions: Institution[]; setInstitutions:(v:Institution[])=>void; update:(fn:(p:ArqoraProject)=>ArqoraProject)=>void; notify:(m:string)=>void; }
 
+function QuickTitleBlock({project, institutions, setInstitutions, update, notify}:Props){
+  const inst=institutions.find(i=>i.id===project.institutionId);
+  const subj=project.subjects.find(x=>x.id===project.activeSubjectId);
+  const [f,setF]=useState({college:inst?.name||'', department:inst?.department||'Department of Architecture', subjectCode:subj?.subjectCode||'', rollNo:project.student.rollNo||'', sheetNo:subj?.sheetNumber||'1', projection:project.projection});
+  const [shared,setShared]=useState('');
+  const apply=()=>{
+    const newInst: Institution = inst? {...inst,name:f.college||inst.name,department:f.department,projection:f.projection} : {id:uid(),name:f.college||'My College',abbr:'',university:'',department:f.department,verified:false,preferredSheets:['A3','A2'],titleBlockLayout:'Bottom-right horizontal',studentFields:['Register number','Roll number','Batch','Semester','Section'],projection:f.projection};
+    if(!inst) setInstitutions([...institutions,newInst]);
+    else setInstitutions(institutions.map(x=>x.id===inst.id?newInst:x));
+    update(pr=>{ const np=JSON.parse(JSON.stringify(pr)); np.institutionId=newInst.id; np.student.rollNo=f.rollNo; np.projection=f.projection as any;
+      let sb=np.subjects.find((x:any)=>x.id===np.activeSubjectId);
+      if(!sb){ sb={id:uid(),subjectName:'',subjectCode:f.subjectCode,faculty:'',assignmentTitle:'',drawingTitle:'',submissionDate:new Date().toISOString().slice(0,10),sheetNumber:f.sheetNo,category:'Studio'}; np.subjects.push(sb); np.activeSubjectId=sb.id; }
+      else { sb.subjectCode=f.subjectCode; sb.sheetNumber=f.sheetNo; }
+      return np; });
+    notify('Title block saved on this device (30-second setup done).');
+  };
+  const share=()=>{
+    const page=project.pages.find(x=>x.id===project.activePageId)||project.pages[0];
+    const preset:ClassPreset={college:f.college,department:f.department,subjectCode:f.subjectCode,rollNo:f.rollNo,sheetNo:f.sheetNo,projection:f.projection as any,scale:project.scale,sheetSize:page?.size,orientation:page?.orientation,marginMm:page?.marginMm};
+    const url=`${location.origin}${location.pathname}?preset=${encodePreset(preset)}`;
+    setShared(url);
+    try{ navigator.clipboard.writeText(url); notify('Class preset link copied — share it with your class.'); }catch{ notify('Preset link ready below — copy and share it.'); }
+  };
+  return <div className="card" style={{marginBottom:14}}>
+    <h3 style={{marginTop:0}}>⚡ 30-second title block</h3>
+    <p className="muted small">Type once — college, department, subject code, roll number, sheet number and projection angle save locally and appear on every sheet. No college is hardcoded; this is your own configuration.</p>
+    <div className="grid3" style={{gap:10}}>
+      <div><label>College name</label><input value={f.college} onChange={e=>setF({...f,college:e.target.value})} placeholder="Your institution name"/></div>
+      <div><label>Department</label><input value={f.department} onChange={e=>setF({...f,department:e.target.value})}/></div>
+      <div><label>Subject code</label><input value={f.subjectCode} onChange={e=>setF({...f,subjectCode:e.target.value})} placeholder="Your university's code"/></div>
+      <div><label>Roll number</label><input value={f.rollNo} onChange={e=>setF({...f,rollNo:e.target.value})}/></div>
+      <div><label>Sheet number</label><input value={f.sheetNo} onChange={e=>setF({...f,sheetNo:e.target.value})}/></div>
+      <div><label>Projection angle</label><select value={f.projection} onChange={e=>setF({...f,projection:e.target.value as any})}><option value="first">First-angle</option><option value="third">Third-angle</option></select></div>
+    </div>
+    <div className="row wrap" style={{marginTop:12}}>
+      <button className="btn small" onClick={apply}>Save title block</button>
+      <button className="btn small secondary" onClick={share}>🔗 Share Class Preset link</button>
+      <span className="muted small">Sheet: {project.pages.find(x=>x.id===project.activePageId)?.size} · margins {project.pages.find(x=>x.id===project.activePageId)?.marginMm} mm · scale {project.scale} (set in Sheets)</span>
+    </div>
+    {shared && <div style={{marginTop:10}}><label>Your class preset link (opens ARQORA with everything pre-filled)</label><input readOnly value={shared} onClick={e=>(e.target as HTMLInputElement).select()}/></div>}
+  </div>;
+}
 export default function CampusStudio({project, institutions, setInstitutions, update, notify}:Props){
   const tr=useT();
   const [search,setSearch]=useState('');
@@ -48,6 +91,7 @@ export default function CampusStudio({project, institutions, setInstitutions, up
       <p className="muted">Enter permanent details once; title blocks, exports and reviews reuse them. Everything stays on this device unless you export it yourself. No institution is listed as “verified” unless checked against an authoritative source — imported/created profiles start unverified.</p>
     </div>
 
+    <QuickTitleBlock project={project} institutions={institutions} setInstitutions={setInstitutions} update={update} notify={notify}/>
     <div className="grid2">
       <div className="card" style={{marginBottom:14}}>
         <h3>{tr('campus.gallery')}</h3>

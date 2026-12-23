@@ -15,6 +15,7 @@ const PortfolioStudio = React.lazy(()=>import('../studios/portfolio/PortfolioStu
 import { getPerfSettings, setPerfMode, friendlyTitleForMode, type PerfMode } from '../core/perf';
 import { LangProvider, useLang, useT, translate, storedLang, persistLang, LANGS, type Lang } from '../core/i18n';
 import { detectPlatform, installSteps, isStandaloneNow } from '../core/install';
+import { decodePreset, stashPendingPreset, takePendingPreset, applyPresetToProject, encodePreset, type ClassPreset } from '../core/preset';
 import { buildDemoProject } from '../core/demo';
 import { storageEstimate, opfsAvailable } from '../core/storage/opfs';
 import { runPrivacyAudit, type PrivacyCheck as PC } from '../core/privacy';
@@ -96,6 +97,9 @@ export default function App(){
   const notify=useCallback((m:string)=>{ setToast(m); clearTimeout(toastTimer.current); toastTimer.current=setTimeout(()=>setToast(''),4200); },[]);
 
   useEffect(()=>{ (async()=>{ try{ const list=await loadAllProjects(); setProjects(list); if(list[0]){ setProject(ensureActivePage(JSON.parse(JSON.stringify(list[0])))); } }catch{} finally{ setLoadingProjects(false); } })(); },[]);
+  // Shared class preset (?preset=...): stash on load, apply once a project is ready
+  useEffect(()=>{ try{ const q=new URLSearchParams(location.search).get('preset'); if(q){ const d=decodePreset(q); if(d) stashPendingPreset(d); const u=new URL(location.href); u.searchParams.delete('preset'); history.replaceState(null,'',u.toString()); } }catch{} },[]);
+  useEffect(()=>{ if(!project||loadingProjects) return; const pend=takePendingPreset(); if(pend){ const np=applyPresetToProject(project,pend); setProject(np); setTimeout(()=>persist(np),400); notify('Class preset applied: college, subject, roll no., sheet and projection are set. Check Campus to customise.'); } },[project?.id,loadingProjects]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{ document.documentElement.dataset.theme = 'light'; document.documentElement.style.fontSize=textSize+'px'; document.documentElement.dataset.mode = mode==='beginner' ? 'beginner' : mode; try{localStorage.setItem('arqora:theme',JSON.stringify(theme)); localStorage.setItem('arqora:mode',JSON.stringify(mode)); localStorage.setItem('arqora:textsize',JSON.stringify(textSize));}catch{} },[theme,mode,textSize]);
 
   const setInstitutions=(v:Institution[])=>{ setInstitutionsState(v); try{localStorage.setItem('arqora:institutions',JSON.stringify(v));}catch{} };
