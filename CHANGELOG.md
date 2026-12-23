@@ -140,3 +140,10 @@
 - Toolbar grouped by task (Edit/Basic/Path/Annotate); Beginner mode shows only basics + starter bar ("Draw a room for me", trace shortcut, typed-distance tip).
 - Trace→3D link verified end-to-end in browser (demo sketch → 11 shapes → extruded solid with validation).
 - Tests: 70 pass.
+
+## 2.4.0 — MS Paint basics + CAD selection/join fixes in Draw
+- New tools: Pencil (smoothed Chaikin freehand, no snap), Eraser (click/drag to erase, Undo restores), Fill bucket (fill colour picker + click closed shape), Join tool (click two glowing endpoints to join exactly there).
+- Selection fixed: rubber-band marquee drag on empty canvas, larger hit tolerances + node grips, Ctrl+A / Select-all button, endpoint dots always visible on open paths (filled terracotta while drawing/joining) so joins are easy to find.
+- CAD prompt line in the status bar ("Specify next point…", "JOIN: pick endpoint…", typed-distance echo).
+- Beginner mode: persistent big-button quick bar (Pencil/Eraser/Line/Rectangle/Circle/Ellipse/Text/Measure/Undo/Trace) with 56px targets.
+- Tests: 73 pass (Chaikin endpoints, join-at-endpoints orientation, marquee intersection).

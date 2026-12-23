@@ -358,3 +358,24 @@ describe('fillet + align (CAD tools)',()=>{
     expect(alignDeltas(boxes,'bottom')[0].dy).toBe(50);
   });
 });
+
+import { chaikin, joinPathsAt, shapesInMarquee } from '../src/core/geometry/utils';
+describe('pencil smoothing + join-at-endpoints + marquee',()=>{
+  it('chaikin preserves endpoints and adds points',()=>{
+    const out=chaikin([{x:0,y:0},{x:100,y:0},{x:100,y:100}],2);
+    expect(out[0]).toEqual({x:0,y:0}); expect(out[out.length-1]).toEqual({x:100,y:100}); expect(out.length).toBeGreaterThan(5);
+  });
+  it('joinAtEndpoints orients chosen ends together',()=>{
+    const a=[{x:0,y:0},{x:100,y:0}]; const b=[{x:300,y:0},{x:200,y:0}];
+    // join a.end (100,0) to b.end (200,0): B reversed so 200 first
+    const m=joinPathsAt(a,'end',b,'end');
+    expect(m).toEqual([{x:0,y:0},{x:100,y:0},{x:200,y:0},{x:300,y:0}]);
+    const m2=joinPathsAt(a,'start',b,'start');
+    expect(m2![0]).toEqual({x:100,y:0}); // A reversed
+  });
+  it('marquee selects intersecting shapes only',()=>{
+    const shapes=[{points:[{x:0,y:0},{x:100,y:100}]},{points:[{x:900,y:900},{x:1000,y:1000}]}];
+    expect(shapesInMarquee(shapes,{x1:-50,y1:-50,x2:200,y2:200}).length).toBe(1);
+    expect(shapesInMarquee(shapes,{x1:2000,y1:2000,x2:3000,y2:3000}).length).toBe(0);
+  });
+});

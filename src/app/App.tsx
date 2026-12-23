@@ -156,7 +156,7 @@ export default function App(){
       case 'projects': return <Projects projects={projects} currentId={project?.id} open={openProject} remove={removeProject} create={()=>setShowNew(true)} importF={()=>fileRef.current?.click()} exportP={async(p:ArqoraProject)=>downloadBlob(await exportArch(p),`${p.name.replace(/\s+/g,'-')}.arch`)} notify={notify}/>;
       case 'trace': return project? <TraceStudio project={project} update={mutate} notify={notify}/>:null;
       case 'learn': return <LearnStudio project={project} visited={visited} go={(v)=>goView(v as View)}/>;
-      case 'draw': return project? <VectorStudio project={project} update={mutate} updateLive={updateLive} pushUndo={pushUndo} commitLive={commitLive} mode={mode} notify={notify} onOpenTrace={()=>goView('trace')}/>:null;
+      case 'draw': return project? <VectorStudio project={project} update={mutate} updateLive={updateLive} pushUndo={pushUndo} commitLive={commitLive} mode={mode} notify={notify} onOpenTrace={()=>goView('trace')} onUndo={undo}/>:null;
       case 'ortho': return project? <OrthoStudio project={project} update={mutate} notify={notify} goSheets={()=>goView('sheets')}/>:null;
       case 'sheets': return project? <SheetsStudio project={project} institutions={institutions} update={mutate} notify={notify}/>:null;
       case 'campus': return project? <CampusStudio project={project} institutions={institutions} setInstitutions={setInstitutions} update={mutate} notify={notify}/>:null;

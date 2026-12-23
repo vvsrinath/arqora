@@ -233,3 +233,32 @@ export function alignDeltas(boxes: PtBox[], mode: 'left' | 'centerX' | 'right' |
     return { dx, dy };
   });
 }
+
+/** Chaikin corner-cutting smoothing (preserves endpoints) — pencil/freehand feel. */
+export function chaikin(pts: Vec[], iterations = 2): Vec[] {
+  if (pts.length < 3) return pts;
+  let out = pts;
+  for (let it = 0; it < iterations; it++) {
+    const next: Vec[] = [out[0]];
+    for (let i = 0; i < out.length - 1; i++) {
+      const a = out[i], b = out[i + 1];
+      next.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 });
+      next.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 });
+    }
+    next.push(out[out.length - 1]);
+    out = next;
+  }
+  return out;
+}
+/** Join two paths at SPECIFIC chosen endpoints (CAD JOIN by endpoints). */
+export function joinPathsAt(a: Vec[], aEnd: 'start' | 'end', b: Vec[], bEnd: 'start' | 'end'): Vec[] | null {
+  if (a.length < 2 || b.length < 2) return null;
+  const A = aEnd === 'start' ? [...a].reverse() : a;
+  const B = bEnd === 'end' ? [...b].reverse() : b; // chosen end becomes B's first point
+  return [...A, ...B];
+}
+/** Shape bboxes intersecting a marquee rectangle (rubber-band selection). */
+export function shapesInMarquee<T extends { points: Vec[] }>(shapes: T[], m: { x1: number; y1: number; x2: number; y2: number }): T[] {
+  const rx1 = Math.min(m.x1, m.x2), rx2 = Math.max(m.x1, m.x2), ry1 = Math.min(m.y1, m.y2), ry2 = Math.max(m.y1, m.y2);
+  return shapes.filter(s => { if (!s.points.length) return false; const b = bbox(s.points); return !(b.x2 < rx1 || b.x1 > rx2 || b.y2 < ry1 || b.y1 > ry2); });
+}
