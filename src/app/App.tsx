@@ -260,7 +260,7 @@ export default function App(){
 }
 
 function Landing({onEnter,onDemo,onSampleSheet,onInstall,canInstall,installed,platform}:{onEnter:()=>void;onDemo:()=>void;onSampleSheet?:()=>void;onInstall:()=>void;canInstall:boolean;installed:boolean;platform:string}){
-  const [ba,setBa]=useState(55); const [baDrag,setBaDrag]=useState(false);
+  const [ba,setBa]=useState(55); const baDragRef=React.useRef(false);
   const feats:[View,string,string][]=[
     ['trace','Trace','Photograph a hand drawing → straighten → clean → editable vector lines.'],
     ['draw','Draw','Precise architectural vector studio: layers, snapping, dimensions, hatches.'],
@@ -363,9 +363,9 @@ function Landing({onEnter,onDemo,onSampleSheet,onInstall,canInstall,installed,pl
         <h2 style={{fontSize:32,margin:'0 0 8px'}}>See it happen: messy sketch → clean drawing</h2>
         <p className="muted">Drag the handle. Left is the phone photo of a notebook plan; right is what ARQORA Trace makes of it — straightened, cleaned, dimensioned.</p>
         <div className="blueprint-bg" style={{position:'relative',border:'1px solid #E9E3D6',borderRadius:16,overflow:'hidden',aspectRatio:'16/9',touchAction:'none',cursor:'ew-resize',userSelect:'none'}}
-          onPointerDown={e=>{ (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); setBaDrag(true); const r=e.currentTarget.getBoundingClientRect(); setBa(Math.max(2,Math.min(98,((e.clientX-r.left)/r.width)*100))); }}
-          onPointerMove={e=>{ if(!baDrag) return; const r=e.currentTarget.getBoundingClientRect(); setBa(Math.max(2,Math.min(98,((e.clientX-r.left)/r.width)*100))); }}
-          onPointerUp={()=>setBaDrag(false)}
+          onPointerDown={e=>{ baDragRef.current=true; try{ (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); }catch{} const r=e.currentTarget.getBoundingClientRect(); setBa(Math.max(2,Math.min(98,((e.clientX-r.left)/r.width)*100))); }}
+          onPointerMove={e=>{ if(!baDragRef.current) return; const r=e.currentTarget.getBoundingClientRect(); setBa(Math.max(2,Math.min(98,((e.clientX-r.left)/r.width)*100))); }}
+          onPointerUp={()=>{ baDragRef.current=false; }}
           role="slider" aria-label="Before after comparison slider" aria-valuenow={Math.round(ba)} aria-valuemin={0} aria-valuemax={100} tabIndex={0}
           onKeyDown={e=>{ if(e.key==='ArrowLeft') setBa(v=>Math.max(2,v-4)); if(e.key==='ArrowRight') setBa(v=>Math.min(98,v+4)); }}>
           <svg viewBox="0 0 800 450" preserveAspectRatio="xMidYMid slice" style={{position:'absolute',inset:0,width:'100%',height:'100%'}} role="img" aria-label="Before: messy hand sketch">
