@@ -379,3 +379,17 @@ describe('pencil smoothing + join-at-endpoints + marquee',()=>{
     expect(shapesInMarquee(shapes,{x1:2000,y1:2000,x2:3000,y2:3000}).length).toBe(0);
   });
 });
+
+import { buildProjectSvg, buildPrintHtml } from '../src/core/storage/arch';
+describe('export formats (.arch + PDF + PNG)',()=>{
+  it('buildProjectSvg wraps shapes with bbox viewBox',()=>{
+    const p=newProject('Exp'); p.shapes=[mk2({kind:'line',name:'L',points:[{x:100,y:100},{x:3100,y:100}]})] as any;
+    const svg=buildProjectSvg(p,2000);
+    expect(svg).toContain('<svg'); expect(svg).toContain('viewBox="'); expect(svg).toContain('<line');
+  });
+  it('empty project svg has placeholder, print html lists sheets',()=>{
+    expect(buildProjectSvg(newProject('E2'))).toContain('No drawings yet');
+    const p=newProject('Sheets'); const html=buildPrintHtml(p);
+    expect(html).toContain('page-break-after'); expect(html).toContain(p.name);
+  });
+});

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ArqoraProject, Institution } from '../core/model/types';
 import { newProject, ensureActivePage, uid } from '../core/model/types';
-import { loadAllProjects, saveProjectLocal, deleteProject, exportArch, importArch, downloadBlob, exportAllArchZip } from '../core/storage/arch';
+import { loadAllProjects, saveProjectLocal, deleteProject, exportArch, importArch, downloadBlob, exportAllArchZip, exportProjectPng, buildPrintHtml } from '../core/storage/arch';
 const VectorStudio = React.lazy(()=>import('../studios/vector/VectorStudio'));
 const TraceStudio = React.lazy(()=>import('../studios/trace/TraceStudio'));
 const OrthoStudio = React.lazy(()=>import('../studios/orthographic/OrthoStudio'));
@@ -63,6 +63,7 @@ export default function App(){
   const [paletteOpen,setPaletteOpen]=useState(false); const [paletteQ,setPaletteQ]=useState('');
   const [showNew,setShowNew]=useState(false); const [newName,setNewName]=useState('');
   const [showShortcuts,setShowShortcuts]=useState(false);
+  const [exportOpen,setExportOpen]=useState(false);
   const [perfMode,setPerfModeState]=useState<PerfMode>(()=>ls('arqora:perf','auto'));
   const perf=useMemo(()=>getPerfSettings(),[perfMode]);
   const [uiLang,setUiLang]=useState<Lang>(()=>storedLang()); const tt=(k:string)=>translate(uiLang,k);
@@ -136,6 +137,8 @@ export default function App(){
   const openProject=(id:string)=>{ const p=projects.find(x=>x.id===id); if(p){ setProject(ensureActivePage(JSON.parse(JSON.stringify(p)))); undoStack.current=[]; redoStack.current=[]; setView('draw'); notify(`Opened “${p.name}”.`);} };
   const removeProject=async(id:string)=>{ if(!confirm('Delete this project permanently from this device? Export a .arch backup first if unsure.')) return; const next=await deleteProject(id,projects); setProjects(next); projectsRef.current=next; if(project?.id===id) setProject(next[0]?ensureActivePage(JSON.parse(JSON.stringify(next[0]))):null); notify('Project deleted.'); };
   const exportCurrent=async()=>{ if(!project) return; const b=await exportArch(project); downloadBlob(b,`${project.name.replace(/\s+/g,'-')}.arch`); try{localStorage.setItem('arqora:last-export',JSON.stringify(Date.now()));}catch{} notify('Exported .arch (ZIP container). Keep a copy — browser storage can be evicted.'); };
+  const exportCurrentPng=async()=>{ if(!project) return; try{ const b=await exportProjectPng(project); downloadBlob(b,`${project.name.replace(/\s+/g,'-')}.png`); try{localStorage.setItem('arqora:last-export',JSON.stringify(Date.now()));}catch{} notify('PNG exported (2000px wide). For print, use PDF.'); }catch{ notify('PNG export failed in this browser.'); } setExportOpen(false); };
+  const exportCurrentPdf=()=>{ if(!project) return; goView('sheets'); setExportOpen(false); notify('Opening Sheets — in the print dialog choose “Save as PDF”, 100% actual size.'); setTimeout(()=>window.print(),700); };
   const importFile=async(f:File)=>{ try{ const p=await importArch(f); ensureActivePage(p); const next=await saveProjectLocal(p,projects); setProjects(next); projectsRef.current=next; setProject(p); setView('draw'); notify(`Imported “${p.name}” ✓`); }catch(e:any){ notify(`Import failed: ${e.message||e}`); } };
 
   const paletteItems=useMemo(()=>[
@@ -153,7 +156,9 @@ export default function App(){
     if(!project && !['home','projects','settings','landing'].includes(view)) return <div className="card"><h2>Create a project to get started</h2><p className="muted">Your drawings, sheets and academic profile live inside a project.</p><button className="btn" onClick={()=>setShowNew(true)}>New project</button></div>;
     switch(view){
       case 'home': return <Home projects={projects} project={project} open={openProject} create={()=>setShowNew(true)} demo={createDemo} backup={exportCurrent} go={goView} mode={mode} canInstall={!!installEvt} installed={installed} onInstall={()=>installEvt? doInstall(): setShowInstallGuide(true)} platform={platform}/>;
-      case 'projects': return <Projects projects={projects} currentId={project?.id} open={openProject} remove={removeProject} create={()=>setShowNew(true)} importF={()=>fileRef.current?.click()} exportP={async(p:ArqoraProject)=>downloadBlob(await exportArch(p),`${p.name.replace(/\s+/g,'-')}.arch`)} notify={notify}/>;
+      case 'projects': return <Projects projects={projects} currentId={project?.id} open={openProject} remove={removeProject} create={()=>setShowNew(true)} importF={()=>fileRef.current?.click()} exportP={async(p:ArqoraProject)=>downloadBlob(await exportArch(p),`${p.name.replace(/\s+/g,'-')}.arch`)} notify={notify}
+      exportPng={async(p:ArqoraProject)=>{ const b=await exportProjectPng(p); downloadBlob(b,`${p.name.replace(/\s+/g,'-')}.png`); }}
+      exportPdfHtml={(p:ArqoraProject)=>downloadBlob(new Blob([buildPrintHtml(p)],{type:'text/html'}),`${p.name.replace(/\s+/g,'-')}-sheets.html`)}/>;
       case 'trace': return project? <TraceStudio project={project} update={mutate} notify={notify}/>:null;
       case 'learn': return <LearnStudio project={project} visited={visited} go={(v)=>goView(v as View)}/>;
       case 'draw': return project? <VectorStudio project={project} update={mutate} updateLive={updateLive} pushUndo={pushUndo} commitLive={commitLive} mode={mode} notify={notify} onOpenTrace={()=>goView('trace')} onUndo={undo}/>:null;
@@ -190,11 +195,17 @@ export default function App(){
         <span className="chip">{friendlyTitleForMode(mode)} mode</span>
         <span className={`chip ${online?'':'err'}`} title={online?'You are online — ARQORA still works fully offline':'Offline — everything still works, saved on this device'}>{online?'● Online':'● Offline ready'}</span>
         <span className="spacer"/>
-        {project && <><button className="btn small secondary" onClick={undo}>↩ {tt('common.undo')}</button><button className="btn small secondary" onClick={redo}>↪ {tt('common.redo')}</button><button className="btn small secondary" onClick={()=>project&&persist(project).then(()=>notify('Saved ✓'))} >{tt('common.save')}</button><button className="btn small" onClick={exportCurrent}>{tt('common.exportArch')}</button></>}
+        {project && <><button className="btn small secondary" onClick={undo}>↩ {tt('common.undo')}</button><button className="btn small secondary" onClick={redo}>↪ {tt('common.redo')}</button><button className="btn small secondary" onClick={()=>project&&persist(project).then(()=>notify('Saved ✓'))} >{tt('common.save')}</button><span style={{position:'relative',display:'inline-block'}}><button className="btn small" onClick={()=>setExportOpen(v=>!v)} aria-haspopup="menu" aria-expanded={exportOpen}>Export ▾</button>
+        {exportOpen && <span role="menu" style={{position:'absolute',right:0,top:'calc(100% + 6px)',zIndex:80,background:'var(--surface)',border:'1px solid var(--border)',borderRadius:12,padding:8,display:'flex',flexDirection:'column',gap:6,minWidth:230,boxShadow:'0 16px 40px rgba(0,0,0,0.16)'}} onMouseLeave={()=>setExportOpen(false)}>
+          <button className="btn small secondary" onClick={()=>{ exportCurrent(); setExportOpen(false); }}>⬇ .arch project file</button>
+          <button className="btn small secondary" onClick={exportCurrentPdf}>⬇ PDF (print sheet, vectors)</button>
+          <button className="btn small secondary" onClick={exportCurrentPng}>⬇ PNG image</button>
+          <button className="btn small secondary" onClick={async()=>{ if(!project) return; const b=new Blob([buildPrintHtml(project)],{type:'text/html'}); downloadBlob(b,`${project.name.replace(/\s+/g,'-')}-sheets.html`); setExportOpen(false); notify('All-sheets HTML downloaded — open it and Print → Save as PDF (multi-page).'); }}>⬇ All sheets PDF pack (HTML)</button>
+        </span>}</span></>}
         <button className="btn small secondary" onClick={()=>setPaletteOpen(true)} aria-label={tt('app.commandPalette')}>🔍 ⌘K</button>
       </div>
       <StudioErrorBoundary resetKey={view+ (project?.id||'')}><React.Suspense fallback={<div className="card"><div className="skeleton" aria-label="Loading…"/><p className="muted" style={{marginTop:10}}>Opening… this loads only what you tapped, so the phone stays fast.</p></div>}>{renderView()}</React.Suspense></StudioErrorBoundary>
-      <footer className="muted small no-print" style={{marginTop:28,textAlign:'center'}}>ARQORA 2.3.0 · © 2026 Srinath Vatchavari Venkateshan — All rights reserved · Created & developed by Srinath Vatchavari Venkateshan · Offline-first PWA · Projects stored locally — export .arch backups regularly.</footer>
+      <footer className="muted small no-print" style={{marginTop:28,textAlign:'center'}}>ARQORA 2.4.0 · © 2026 Srinath Vatchavari Venkateshan — All rights reserved · Created & developed by Srinath Vatchavari Venkateshan · Offline-first PWA · Projects stored locally — export .arch backups regularly.</footer>
     </main>
 
     <nav className="bottom-nav no-print" aria-label="Mobile navigation">
@@ -420,7 +431,7 @@ function Home({projects,project,open,create,demo,backup,go,mode,canInstall,insta
     </div>
   </div>;
 }
-function Projects({projects,currentId,open,remove,create,importF,exportP,notify}:{projects:ArqoraProject[];currentId?:string;open:(id:string)=>void;remove:(id:string)=>void;create:()=>void;importF:()=>void;exportP:(p:ArqoraProject)=>void;notify?:(m:string)=>void}){
+function Projects({projects,currentId,open,remove,create,importF,exportP,exportPng,exportPdfHtml,notify}:{projects:ArqoraProject[];currentId?:string;open:(id:string)=>void;remove:(id:string)=>void;create:()=>void;importF:()=>void;exportP:(p:ArqoraProject)=>void;exportPng?:(p:ArqoraProject)=>void;exportPdfHtml?:(p:ArqoraProject)=>void;notify?:(m:string)=>void}){
   const t=useT();
   const [q,setQ]=useState('');
   const list=projects.filter(p=>p.name.toLowerCase().includes(q.toLowerCase()));
@@ -434,6 +445,8 @@ function Projects({projects,currentId,open,remove,create,importF,exportP,notify}
         <div style={{flex:1,minWidth:200}}><strong>{p.name}</strong> {p.id===currentId&&<span className="chip ok">open</span>}<div className="muted small">{p.shapes.length} shapes · {p.pages.length} sheet(s) · Updated {new Date(p.updatedAt).toLocaleString()} · r{p.revision}</div></div>
         <button className="btn small" onClick={()=>open(p.id)}>{t('projects.open')}</button>
         <button className="btn small secondary" onClick={()=>exportP(p)}>{t('projects.export')}</button>
+        <button className="btn small secondary" onClick={async()=>{ await exportPng?.(p); notify?.('PNG exported for '+p.name); }}>PNG</button>
+        <button className="btn small secondary" onClick={async()=>{ exportPdfHtml?.(p); notify?.('Sheets HTML downloaded — open & Print → Save as PDF.'); }}>PDF pack</button>
         <button className="btn small danger" onClick={()=>remove(p.id)}>{t('projects.delete')}</button>
       </div>))}</div>}
   </div></div>;

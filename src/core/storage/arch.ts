@@ -1,5 +1,7 @@
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
 import type { ArqoraProject, Manifest } from '../model/types';
+import { shapeToSvg } from '../geometry/svg';
+import { bbox } from '../geometry/utils';
 import { opfsPut, opfsAll, opfsDelete, opfsAvailable } from './opfs';
 
 const DB_NAME='arqora-db'; const STORE='projects';
@@ -73,3 +75,35 @@ export async function exportReview(p:ArqoraProject): Promise<Blob>{
   return new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
 }
 export function simpleHash(s:string){ let h=5381; for(let i=0;i<s.length;i++) h=((h<<5)+h+s.charCodeAt(i))|0; return (h>>>0).toString(16); }
+
+export function buildProjectSvg(p: ArqoraProject, targetW = 2000): string {
+  const shapes = p.shapes.filter(x => { const l = p.layers.find(y => y.id === x.layerId); return !l || l.visible; });
+  const pts = shapes.flatMap(x => x.points);
+  if (!pts.length) return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${targetW} ${Math.round(targetW*0.62)}" width="${targetW}" height="${Math.round(targetW*0.62)}"><rect width="100%" height="100%" fill="#ffffff"/><text x="50%" y="50%" text-anchor="middle" font-size="42" fill="#737373">No drawings yet</text></svg>`;
+  const b = bbox(pts); const pad = Math.max(40, (b.x2-b.x1)*0.04);
+  const w = (b.x2-b.x1)+pad*2, h = (b.y2-b.y1)+pad*2;
+  const body = shapes.map(x => shapeToSvg(x)).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b.x1-pad} ${b.y1-pad} ${w} ${h}" width="${targetW}" height="${Math.round(targetW*h/w)}" preserveAspectRatio="xMidYMid meet"><rect x="${b.x1-pad}" y="${b.y1-pad}" width="${w}" height="${h}" fill="#ffffff"/>${body}</svg>`;
+}
+export function buildPrintHtml(p: ArqoraProject): string {
+  const subj = p.subjects.find(x => x.id === p.activeSubjectId);
+  const pages = p.pages.map((pg, i) => {
+    const shapes = pg.shapeIds?.length ? p.shapes.filter(x => pg.shapeIds!.includes(x.id)) : p.shapes;
+    const pts = shapes.flatMap(x => x.points);
+    const b = pts.length ? bbox(pts) : { x1: 0, y1: 0, x2: pg.widthMm, y2: pg.heightMm };
+    const pad = 60;
+    const svg = `<svg viewBox="${b.x1-pad} ${b.y1-pad} ${(b.x2-b.x1)+pad*2} ${(b.y2-b.y1)+pad*2}" preserveAspectRatio="xMidYMid meet" style="width:100%;height:auto">${shapes.map(x=>shapeToSvg(x)).join('')}</svg>`;
+    return `<section style="page-break-after:always"><h2>${i+1}. ${pg.name} — ${pg.size} ${pg.orientation} (${pg.widthMm}×${pg.heightMm} mm) · Scale ${p.scale}</h2>${svg}<p>${subj?.drawingTitle||p.name} · ${p.student.fullName||''} ${p.student.registerNo||''}</p></section>`;
+  }).join('');
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${p.name} — ARQORA sheets</title><style>@page{margin:10mm} body{font-family:system-ui} svg{background:#fff}</style></head><body><h1>${p.name}</h1>${pages}</body></html>`;
+}
+export async function exportProjectPng(p: ArqoraProject): Promise<Blob> {
+  const svg = buildProjectSvg(p, 2000);
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const c = document.createElement('canvas'); c.width = img.width || 2000; c.height = img.height || 1240;
+    const ctx = c.getContext('2d')!; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise<Blob>((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('PNG encode failed')), 'image/png'));
+  } finally { URL.revokeObjectURL(url); }
+}

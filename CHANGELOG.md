@@ -147,3 +147,10 @@
 - CAD prompt line in the status bar ("Specify next point…", "JOIN: pick endpoint…", typed-distance echo).
 - Beginner mode: persistent big-button quick bar (Pencil/Eraser/Line/Rectangle/Circle/Ellipse/Text/Measure/Undo/Trace) with 56px targets.
 - Tests: 73 pass (Chaikin endpoints, join-at-endpoints orientation, marquee intersection).
+
+## 2.4.0 — Export everywhere: .arch + PDF + PNG
+- Header Export ▾ menu: .arch project file · PDF (print sheet at 100%, vectors preserved) · PNG image (2000px render of all visible shapes, bbox-fitted) · All-sheets PDF pack (HTML → multi-page PDF).
+- Projects list: per-project .arch / PNG / PDF-pack buttons.
+- Sheets: direct Export sheet PNG (2000px) alongside SVG + pack ZIP.
+- Verified live: Export menu opens with all four options; PNG click downloads Trace-Test-House.png.
+- Tests: 75 pass (SVG/PNG builder + print HTML).
