@@ -340,3 +340,21 @@ describe('scanner stitch + true scale + pdf merge (replacement features)',()=>{
   });
 });
 
+
+import { filletPath, alignDeltas } from '../src/core/geometry/utils';
+describe('fillet + align (CAD tools)',()=>{
+  it('fillets a right-angle corner at R100',()=>{
+    const out=filletPath([{x:0,y:0},{x:1000,y:0},{x:1000,y:1000}],100,false);
+    expect(out.length).toBeGreaterThan(3);
+    expect(out[1]).toEqual({x:900,y:0});
+    const mid=out.find(p=>Math.abs(p.x-975)<1&&Math.abs(p.y-25)<1); // quadratic bezier midpoint .25A+.5C+.25B
+    expect(mid).toBeTruthy();
+    expect(out[out.length-1]).toEqual({x:1000,y:1000});
+  });
+  it('align deltas: left/center/right/top/bottom',()=>{
+    const boxes=[{x1:0,y1:0,x2:100,y2:100},{x1:200,y1:50,x2:400,y2:150}];
+    expect(alignDeltas(boxes,'left')[1].dx).toBe(-200);
+    expect(alignDeltas(boxes,'centerX')[1].dx).toBe((0+400)/2-300);
+    expect(alignDeltas(boxes,'bottom')[0].dy).toBe(50);
+  });
+});

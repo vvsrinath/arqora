@@ -132,3 +132,11 @@
 - Code audit: the only fetch() in src is the same-origin WASM engine file; no XHR/beacon/WebSocket/cookies/analytics; no serverless functions in either hosting config (Cloudflare wrangler.toml / Netlify netlify.toml are static-only).
 - Landing FAQ gains "Where is my data stored?" — nowhere but the user's device.
 - Tests: 68 pass.
+
+## 2.3.0 — Professional Draw tools (CAD/Illustrator-grade) + beginner grouping
+- New tools: Ellipse, Measure (mm/m/ft), plus existing suite.
+- CAD-style measured drawing: live dynamic dimension tag (distance · angle · paper mm), type-a-distance entry (type number + Enter while drawing), drawing-scale selector, bottom status bar (cursor/real/paper/snap/layer/zoom/scale), angle lock H/V/45°.
+- Exact transforms panel: rotate by typed degrees, scale by typed factor, offset by typed mm, fillet corners by radius (quadratic-arc sampling), rectangle corner radius, opacity, Array (count × spacing), Align selection (left/center/right/top/middle/bottom).
+- Toolbar grouped by task (Edit/Basic/Path/Annotate); Beginner mode shows only basics + starter bar ("Draw a room for me", trace shortcut, typed-distance tip).
+- Trace→3D link verified end-to-end in browser (demo sketch → 11 shapes → extruded solid with validation).
+- Tests: 70 pass.

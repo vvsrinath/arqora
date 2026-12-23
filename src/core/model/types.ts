@@ -1,5 +1,5 @@
 export type Vec = { x: number; y: number };
-export type Tool = 'select'|'line'|'polyline'|'rect'|'circle'|'polygon'|'freehand'|'text'|'dimension'|'leader'|'arc'|'bezier'|'hatch'|'pan'|'node'|'measure';
+export type Tool = 'select'|'line'|'polyline'|'rect'|'circle'|'polygon'|'freehand'|'text'|'dimension'|'leader'|'arc'|'bezier'|'hatch'|'pan'|'node'|'measure'|'ellipse';
 export type ShapeKind = 'line'|'polyline'|'rect'|'circle'|'ellipse'|'polygon'|'path'|'text'|'dimension'|'leader'|'arc'|'hatch';
 export interface Shape {
   id: string; kind: ShapeKind; layerId: string; name: string;
@@ -13,6 +13,7 @@ export interface Shape {
   heightMm?: number; // user-entered true height for elevation-from-plan (optional)
   sillMm?: number; // height from ground to bottom of opening (windows/doors in elevation)
   dimStyle?: 'arrow' | 'tick';
+  cornerRadiusMm?: number; // rounded corners for rect shapes
 }
 export interface Layer { id: string; name: string; visible: boolean; locked: boolean; color: string; strokeWidthMm: number; }
 export interface SheetPage { id: string; name: string; size: 'A4'|'A3'|'A2'|'A1'|'A0'|'CUSTOM'; orientation: 'portrait'|'landscape'; widthMm: number; heightMm: number; marginMm: number; shapeIds: string[]; imageIds: string[]; }

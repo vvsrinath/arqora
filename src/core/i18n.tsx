@@ -84,6 +84,7 @@ const D: Record<string, Record<Lang, string>> = {
   'tool.leader': { en: 'Leader', ta: 'குறிப்பு', hi: 'टिप्पणी रेखा' },
   'tool.hatch': { en: 'Hatch', ta: 'நிழல் நிரப்பு', hi: 'हैच' },
   'tool.measure': { en: 'Measure', ta: 'Measure', hi: 'Measure' },
+  'tool.ellipse': { en: 'Ellipse', ta: 'Ellipse', hi: 'Ellipse' },
   'draw.snapping': { en: 'Snapping & grid', ta: 'ஒட்டுதல் & கட்டம்', hi: 'स्नैपिंग और ग्रिड' },
   'draw.layers': { en: 'Layers', ta: 'அடுக்குகள்', hi: 'परतें' },
   'draw.nothing': { en: 'Nothing selected', ta: 'எதுவும் தேர்ந்தெடுக்கப்படவில்லை', hi: 'कुछ नहीं चुना गया' },

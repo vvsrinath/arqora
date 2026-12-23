@@ -253,3 +253,5 @@ body{ overflow-x:hidden; }
 @media(min-width:761px){ .install-banner{ bottom:18px; } }
 
 @media (min-width:901px){ .sheets-grid{ grid-template-columns:1.6fr 1fr!important; } }
+.tool-group-label{ font-size:10px; letter-spacing:0.14em; text-transform:uppercase; color:#8A8578; font-weight:700; align-self:center; padding:0 4px 0 10px; border-left:1px solid #E9E3D6; margin-left:4px; }
+@media (max-width:760px){ .tool-group-label{ display:none; } }

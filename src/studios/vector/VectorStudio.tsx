@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ArqoraProject, Shape, Tool, Vec } from '../../core/model/types';
 import { LINE_WEIGHTS, DASHES, makeShape, uid } from '../../core/model/types';
-import { bbox, hitTest, snapPoint, dist, douglasPeucker, offsetPolyline, rotatePts, scalePts, mirrorPts, polygonArea, perimeter, trimPath, extendPath, findHatchTarget, joinPaths, splitPath, cloneShapesWithOffset } from '../../core/geometry/utils';
+import { bbox, hitTest, snapPoint, dist, douglasPeucker, offsetPolyline, rotatePts, scalePts, mirrorPts, polygonArea, perimeter, trimPath, extendPath, findHatchTarget, joinPaths, splitPath, cloneShapesWithOffset, filletPath, alignDeltas } from '../../core/geometry/utils';
 import { simplifyPointsWasm } from '../../core/wasm/kernel';
 import { useT } from '../../core/i18n';
 import { parseDxf } from '../../core/geometry/dxf';
@@ -17,6 +17,7 @@ const TOOLS: {id:Tool; label:string; icon:string; hint:string}[] = [
   {id:'polyline',label:'Polyline',icon:'⌒',hint:'Click points, double-click or Enter to finish.'},
   {id:'rect',label:'Rectangle',icon:'▭',hint:'Drag a rectangle.'},
   {id:'circle',label:'Circle',icon:'○',hint:'Click centre, drag radius.'},
+  {id:'ellipse',label:'Ellipse',icon:'⬯',hint:'Drag a bounding box for the ellipse.'},
   {id:'polygon',label:'Polygon',icon:'⬠',hint:'Click points, double-click to close.'},
   {id:'arc',label:'Arc',icon:'◠',hint:'Centre, start point, end point.'},
   {id:'bezier',label:'Bezier',icon:'∿',hint:'Click anchor points.'},
@@ -28,6 +29,7 @@ const TOOLS: {id:Tool; label:string; icon:string; hint:string}[] = [
   {id:'measure',label:'Measure',icon:'📏',hint:'Click two points to measure the distance (no shape is drawn).'},
 ];
 
+const TOOL_GROUP: Record<string,string> = { select:'Edit', pan:'Edit', node:'Edit', line:'Basic', rect:'Basic', circle:'Basic', ellipse:'Basic', polygon:'Basic', polyline:'Path', arc:'Path', bezier:'Path', freehand:'Path', text:'Annotate', dimension:'Annotate', leader:'Annotate', hatch:'Annotate', measure:'Annotate' };
 export default function VectorStudio({project, update, updateLive, pushUndo, commitLive, mode, notify, onOpenTrace}: Props){
   const tr=useT();
   const live = updateLive || update;
@@ -50,6 +52,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   const [angleLock,setAngleLock]=useState<'off'|'hv'|'45'>('off');
   const [typedDist,setTypedDist]=useState('');
   const [arrN,setArrN]=useState(3); const [arrDx,setArrDx]=useState(500);
+  const [rotDeg,setRotDeg]=useState(15); const [scaleF,setScaleF]=useState(1.25); const [offDist,setOffDist]=useState(100); const [filletR,setFilletR]=useState(100);
   const [numPt,setNumPt]=useState({x:'0',y:'0'});
   const [favTools,setFavTools]=useState<string[]>(()=>{ try{ return JSON.parse(localStorage.getItem('arqora:fav-tools')||'[]'); }catch{ return []; } });
   const toggleFav=(id:string)=>{ setFavTools(prev=>{ const next=prev.includes(id)? prev.filter(x=>x!==id):[...prev,id]; try{localStorage.setItem('arqora:fav-tools',JSON.stringify(next));}catch{} return next; }); };
@@ -96,6 +99,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
     if(tool==='line'&&draftPts.length===1){ commitShape(makeShape({...base,kind:'line',name:'Line '+(project.shapes.length+1),points:[draftPts[0],pt]})); setDraftPts([]); }
     else if(tool==='rect'&&draftPts.length===1){ commitShape(makeShape({...base,kind:'rect',name:'Rectangle',points:[draftPts[0],pt]})); setDraftPts([]); }
     else if(tool==='circle'&&draftPts.length===1){ commitShape(makeShape({...base,kind:'circle',name:'Circle',points:[draftPts[0],{x:dist(draftPts[0],pt),y:0}]})); setDraftPts([]); }
+    else if(tool==='ellipse'&&draftPts.length===1){ commitShape(makeShape({...base,kind:'ellipse',name:'Ellipse',points:[draftPts[0],pt]})); setDraftPts([]); }
     else if(tool==='dimension'&&draftPts.length===1){ const len=dist(draftPts[0],pt); commitShape(makeShape({...base,kind:'dimension',layerId:'dimensions',name:'Dimension',points:[draftPts[0],pt],text:String(Math.round(len)),stroke:'#b45309'})); setDraftPts([]); }
     else if(tool==='measure'&&draftPts.length===1){ notify('Distance: '+dist(draftPts[0],pt).toFixed(0)+' mm ('+(dist(draftPts[0],pt)/1000).toFixed(3)+' m)'); setDraftPts([]); }
     else setDraftPts(prev=>[...prev,pt]);
@@ -129,6 +133,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
       case 'rect': if(draftPts.length===0) setDraftPts([p]); else { commitShape(makeShape({...base,kind:'rect',name:'Rectangle',points:[draftPts[0],p]})); setDraftPts([]); } break;
       case 'circle': if(draftPts.length===0) setDraftPts([p]); else { const r=dist(draftPts[0],p); commitShape(makeShape({...base,kind:'circle',name:'Circle',points:[draftPts[0],{x:r,y:0}]})); setDraftPts([]); } break;
       case 'measure' as any: if(draftPts.length===0) setDraftPts([p]); else { const len=dist(draftPts[0],p); notify(`Distance: ${len.toFixed(0)} mm (${(len/1000).toFixed(3)} m · ${(len/25.4/12).toFixed(2)} ft)`); setDraftPts([]); } break;
+      case 'ellipse': if(draftPts.length===0) setDraftPts([p]); else { commitShape(makeShape({...base,kind:'ellipse',name:'Ellipse',points:[draftPts[0],p]})); setDraftPts([]); } break;
       case 'dimension': if(draftPts.length===0) setDraftPts([p]); else { const len=dist(draftPts[0],p); commitShape(makeShape({...base,kind:'dimension',layerId:'dimensions',name:'Dimension',points:[draftPts[0],p],text:`${len.toFixed(0)}`,stroke:'#b45309'})); setDraftPts([]); } break;
       case 'text': { const s=makeShape({...base,kind:'text',layerId:'text',name:'Text',points:[p,{x:p.x+80,y:p.y}],text:'New text'}); commitShape(s); } break;
       case 'hatch': {
@@ -178,6 +183,8 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   };
   const trimSel=()=>{ if(!sel) return; const others=project.shapes.filter(o=>o.id!==sel.id).map(o=>o.points); const cut=trimPath(sel.points,others); if(!cut) return notify('Trim: no crossing line found — draw another shape crossing this one, then Trim. Nothing changed.'); mutateSel(x=>({...x,points:cut})); notify('Trimmed at the crossing line. Undo to restore.'); };
   const extendSel=()=>{ if(!sel) return; const others=project.shapes.filter(o=>o.id!==sel.id).map(o=>o.points); const ext=extendPath(sel.points,others); if(!ext) return notify('Extend: the last segment direction does not meet another shape. Nothing changed.'); mutateSel(x=>({...x,points:ext})); notify('Extended to the next line. Undo to restore.'); };
+  const alignSel=(mode:'left'|'centerX'|'right'|'top'|'middleY'|'bottom')=>{ if(selIds.length<2) return notify('Select at least 2 shapes (Shift-click) to align them.'); const selShapes=project.shapes.filter(x=>selIds.includes(x.id)); const boxes=selShapes.map(x=>bbox(x.points)); const deltas=alignDeltas(boxes,mode); update(pr=>({...pr,shapes:pr.shapes.map(sh=>{ const i=selShapes.findIndex(x=>x.id===sh.id); if(i<0) return sh; const d=deltas[i]; return {...sh,points:sh.points.map(q=>({x:q.x+d.dx,y:q.y+d.dy}))}; })})); notify('Aligned '+mode+'. Undo to restore.'); };
+  const filletSel=()=>{ if(!sel) return; const pts = sel.kind==='rect'? (()=>{ const b=bbox(sel.points); return [{x:b.x1,y:b.y1},{x:b.x2,y:b.y1},{x:b.x2,y:b.y2},{x:b.x1,y:b.y2}]; })() : sel.points; const closed=sel.kind==='rect'||sel.kind==='polygon'||sel.kind==='hatch'; const out=filletPath(pts,Math.max(1,filletR),closed); if(out.length<3) return notify('Fillet needs a path with corners.'); mutateSel(x=>({...x,kind: closed? 'polygon' as const : x.kind, points:out})); notify('Corners filleted at R'+filletR+' mm. Undo to restore.'); };
   const joinSel=()=>{ const ids=selIds.length>=2? selIds: project.shapes.filter(x=>x.id!==sel?.id).slice(0,1).map(x=>x.id); const a=project.shapes.find(x=>x.id===selIds[0]); const b=project.shapes.find(x=>x.id===(selIds[1]||ids[0])); if(!a||!b||a.id===b.id) return notify('Join: select the path plus one more shape (Shift-click), then Join.'); const merged=joinPaths(a.points,b.points); if(!merged) return notify('Join needs two open paths with at least 2 points each.'); update(p=>({...p,shapes:[...p.shapes.filter(x=>x.id!==a.id&&x.id!==b.id), makeShape({...a,id:uid(),name:a.name+' joined',points:merged})]})); setSelIds([]); notify('Paths joined at their closest ends. Undo to restore.'); };
   const splitSel=()=>{ if(!sel) return; const parts=splitPath(sel.points); if(!parts) return notify('Split needs a path with at least 4 points.'); const s1=makeShape({...sel,id:uid(),name:sel.name+' A',points:parts[0]}); const s2=makeShape({...sel,id:uid(),name:sel.name+' B',points:parts[1]}); update(p=>({...p,shapes:[...p.shapes.filter(x=>x.id!==sel.id),s1,s2]})); setSelIds([s1.id,s2.id]); notify('Path split into two at its middle point.'); };
   const ringOf=(sh:Shape): [number,number][][]|null=>{
@@ -226,9 +233,8 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   return (
     <div tabIndex={0} onKeyDown={onKey} aria-label="Vector studio canvas">
       <div className="toolbar no-print" role="toolbar" aria-label="Drawing tools">
-        {TOOLS.filter(t=> mode==='advanced' || ['select','pan','node','line','polyline','rect','circle','polygon','freehand','text','dimension'].includes(t.id) || mode!=='beginner').map(t=>(
-          <span key={t.id} style={{display:'inline-flex',gap:2}}><button className={`icon-btn ${tool===t.id?'active':''}`} title={`${t.label} — ${t.hint}`} aria-pressed={tool===t.id} onClick={()=>{ setTool(t.id); setDraftPts([]); try{ navigator.vibrate?.(8); }catch{} }}>{t.icon} {tr('tool.'+t.id)}</button><button className="icon-btn" style={{padding:'7px 8px'}} aria-label={`Favourite ${t.label}`} aria-pressed={favTools.includes(t.id)} title={favTools.includes(t.id)?'Remove from favourites':'Add to favourites ★'} onClick={()=>toggleFav(t.id)}>{favTools.includes(t.id)?'★':'☆'}</button></span>
-        ))}
+        {TOOLS.filter(t=> mode==='advanced' || ['select','line','rect','circle','ellipse','polygon','text','dimension','measure'].includes(t.id) || mode!=='beginner').map((t,ti,arr)=>{ const grp=TOOL_GROUP[t.id]||''; const prevGrp=ti>0? (TOOL_GROUP[arr[ti-1].id]||''):''; return (<>{grp!==prevGrp && <span className="tool-group-label" aria-hidden>{grp}</span>}
+          <span key={t.id} style={{display:'inline-flex',gap:2}}><button className={`icon-btn ${tool===t.id?'active':''}`} title={`${t.label} — ${t.hint}`} aria-pressed={tool===t.id} onClick={()=>{ setTool(t.id); setDraftPts([]); try{ navigator.vibrate?.(8); }catch{} }}>{t.icon} {tr('tool.'+t.id)}</button><button className="icon-btn" style={{padding:'7px 8px'}} aria-label={`Favourite ${t.label}`} aria-pressed={favTools.includes(t.id)} title={favTools.includes(t.id)?'Remove from favourites':'Add to favourites ★'} onClick={()=>toggleFav(t.id)}>{favTools.includes(t.id)?'★':'☆'}</button></span></>); })}
         <span className="spacer"/>
         <label style={{margin:0}}>Layer
           <select aria-label="Active layer" value={activeLayer} onChange={e=>setActiveLayer(e.target.value)} style={{width:140,marginLeft:6}}>{project.layers.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select>
@@ -251,6 +257,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
 {favTools.length>0 && <div className="row wrap no-print" style={{marginBottom:8}} aria-label="Favourite tools"><strong className="muted small">★ Favourites:</strong>{favTools.map(fid=>{ const ft=TOOLS.find(x=>x.id===fid); if(!ft) return null; return <button key={fid} className={`btn small ${tool===fid?'':'secondary'}`} onClick={()=>setTool(ft.id)}>{ft.icon} {tr('tool.'+ft.id)}</button>; })}</div>}
       <p className="muted" role="status">{TOOLS.find(t=>t.id===tool)?.hint} {snapKind?`· Snapped: ${snapKind}`:''} · Cursor {cursor.x.toFixed(0)}, {cursor.y.toFixed(0)} mm · Scroll to zoom, right-drag / Pan tool to move.</p>
 
+{mode==='beginner' && project.shapes.length<3 && <div className="card" style={{marginBottom:12}} role="status"><strong>New here?</strong> <span className="muted">Start easy:</span> <button className="btn small" style={{marginLeft:8}} onClick={()=>{ const cx=view.x+(1600/view.k)/2, cy=view.y+(1000/view.k)/2; commitShape(makeShape({kind:'rect',layerId:'walls',name:'My first room',points:[{x:cx-1500,y:cy-1000},{x:cx+1500,y:cy+1000}],strokeWidthMm:0.5})); notify('Room rectangle added — click it and drag to move, or press Delete to remove.'); }}>Draw a room for me</button> <button className="btn small secondary" onClick={onOpenTrace}>Or trace a photo →</button> <span className="muted small">Tip: type a number while drawing, then Enter, to place a point at an exact distance.</span></div>}
       <div style={{display:'grid',gridTemplateColumns:'1fr 300px',gap:14}} className="vec-grid">
         <div className="canvas-wrap">
           <svg ref={svgRef} viewBox={`${view.x} ${view.y} ${vbW} ${vbH}`} width="100%" height={560} style={{background:'var(--surface)',cursor: tool==='pan'?'grab':'crosshair',height:'min(560px,58dvh)'}}
@@ -277,7 +284,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
               </g>;
             })}
             {previewDraft && <g dangerouslySetInnerHTML={{__html: shapeToSvg(previewDraft)}}/>}
-            {draftPts.length>0 && (tool==='line'||tool==='polyline'||tool==='rect'||tool==='dimension'||tool==='measure'||tool==='circle'||tool==='polygon') && (()=>{ const a=draftPts[draftPts.length-1]; const d=dist(a,cursor); const ang=((Math.atan2(-(cursor.y-a.y),cursor.x-a.x)*180/Math.PI)+360)%360; const label=`${d.toFixed(0)} mm · ${ang.toFixed(0)}° · ${(d/scaleDen).toFixed(1)} on paper`; const fs2=Math.max(28,60/view.k*0.6); return <g pointerEvents="none"><rect x={cursor.x+18/view.k} y={cursor.y-44/view.k} width={label.length*fs2*0.62} height={fs2*1.7} rx={8/view.k} fill="#111827" opacity="0.92"/><text className="dyn-label" x={cursor.x+28/view.k} y={cursor.y-44/view.k+fs2*1.25} fontSize={fs2} fill="#ffffff" fontFamily="Inter,system-ui,sans-serif">{typedDist? typedDist+' mm ⏎' : label}</text></g>; })()}
+            {draftPts.length>0 && (tool==='line'||tool==='polyline'||tool==='rect'||tool==='dimension'||tool==='measure'||tool==='circle'||tool==='polygon'||tool==='ellipse') && (()=>{ const a=draftPts[draftPts.length-1]; const d=dist(a,cursor); const ang=((Math.atan2(-(cursor.y-a.y),cursor.x-a.x)*180/Math.PI)+360)%360; const label=`${d.toFixed(0)} mm · ${ang.toFixed(0)}° · ${(d/scaleDen).toFixed(1)} on paper`; const fs2=Math.max(28,60/view.k*0.6); return <g pointerEvents="none"><rect x={cursor.x+18/view.k} y={cursor.y-44/view.k} width={label.length*fs2*0.62} height={fs2*1.7} rx={8/view.k} fill="#111827" opacity="0.92"/><text className="dyn-label" x={cursor.x+28/view.k} y={cursor.y-44/view.k+fs2*1.25} fontSize={fs2} fill="#ffffff" fontFamily="Inter,system-ui,sans-serif">{typedDist? typedDist+' mm ⏎' : label}</text></g>; })()}
             {draftPts.length===1 && <circle cx={draftPts[0].x} cy={draftPts[0].y} r={5/view.k+2} fill="#f59e0b"/>}
             {snapKind && <circle cx={cursor.x} cy={cursor.y} r={16/view.k+5} fill="none" stroke="#dc2626" strokeWidth={2/view.k}/>}
           </svg>
@@ -355,6 +362,21 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
               <button className="btn small secondary" onClick={splitSel}>Split path</button>
               <button className="btn small secondary" onClick={()=>setTool('node')}>Edit nodes</button>
               <button className="btn small danger" onClick={delSel}>Delete</button>
+            </div>
+            <div style={{marginTop:10,borderTop:'1px solid var(--border)',paddingTop:10}}>
+              <strong className="small">Exact transforms (CAD-style)</strong>
+              <div className="row wrap" style={{marginTop:6}}>
+                <label style={{margin:0}}>Rotate °<input type="number" value={rotDeg} onChange={e=>setRotDeg(+e.target.value)} style={{width:76}}/></label>
+                <button className="btn small secondary" onClick={()=>{ const b=bbox(sel.points); const c={x:(b.x1+b.x2)/2,y:(b.y1+b.y2)/2}; mutateSel((x:Shape)=>({...x,points:rotatePts(x.points,rotDeg,c)})); }}>Rotate</button>
+                <label style={{margin:0}}>Scale ×<input type="number" step={0.05} value={scaleF} onChange={e=>setScaleF(+e.target.value)} style={{width:76}}/></label>
+                <button className="btn small secondary" onClick={()=>{ const b=bbox(sel.points); const c={x:(b.x1+b.x2)/2,y:(b.y1+b.y2)/2}; mutateSel((x:Shape)=>({...x,points:scalePts(x.points,Math.max(0.01,scaleF),c)})); }}>Scale</button>
+                <label style={{margin:0}}>Offset mm<input type="number" value={offDist} onChange={e=>setOffDist(+e.target.value)} style={{width:84}}/></label>
+                <button className="btn small secondary" onClick={()=>mutateSel((x:Shape)=>({...x,points:offsetPolyline(x.points,offDist)}))}>Offset</button>
+                <label style={{margin:0}}>Fillet R mm<input type="number" value={filletR} onChange={e=>setFilletR(+e.target.value)} style={{width:84}}/></label>
+                <button className="btn small secondary" onClick={filletSel}>Fillet corners</button>
+              </div>
+              {sel.kind==='rect' && <label style={{marginTop:6}}>Corner radius (mm)<input type="number" value={sel.cornerRadiusMm??''} placeholder="0 = square" onChange={e=>mutateSel(x=>({...x,cornerRadiusMm:e.target.value?+e.target.value:undefined}))}/></label>}
+              {selIds.length>=2 && <div style={{marginTop:8}}><span className="muted small">Align selection: </span><span className="row wrap" style={{display:'inline-flex'}}>{(['left','centerX','right','top','middleY','bottom'] as const).map(m=><button key={m} className="btn small secondary" onClick={()=>alignSel(m)}>{m}</button>)}</span></div>}
             </div>
             <div className="row wrap" style={{marginTop:8}}>
               <span className="muted small">Boolean:</span>

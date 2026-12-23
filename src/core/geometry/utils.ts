@@ -18,6 +18,7 @@ export function hitTest(s: Shape, p: Vec, tol=8): boolean {
   const pts=s.points; if(!pts.length) return false;
   if(s.kind==='circle'){ const c=pts[0], r=pts[1]?pts[1].x:0; return Math.abs(dist(p,c)-r)<tol || dist(p,c)<r; }
   if(s.kind==='rect'){ const b=bbox(pts); return p.x>=b.x1-tol&&p.x<=b.x2+tol&&p.y>=b.y1-tol&&p.y<=b.y2+tol; }
+  if(s.kind==='ellipse'){ const b=bbox(pts); const rx=(b.x2-b.x1)/2, ry=(b.y2-b.y1)/2; if(!rx||!ry) return false; const cx=(b.x1+b.x2)/2, cy=(b.y1+b.y2)/2; const v=((p.x-cx)*(p.x-cx))/(rx*rx)+((p.y-cy)*(p.y-cy))/(ry*ry); return v<=1.15; }
   if(s.kind==='text'){ const b=bbox(pts); return p.x>=b.x1-2&&p.x<=b.x2+80&&Math.abs(p.y-b.y1)<10; }
   for(let i=0;i<pts.length-1;i++) if(pointSegDist(p,pts[i],pts[i+1])<tol) return true;
   if(pts.length===1) return dist(p,pts[0])<tol;
@@ -180,4 +181,55 @@ export function splitPath(pts: Vec[]): [Vec[], Vec[]] | null {
 /** Deep-copy shapes with new ids and an offset (for copy/paste & duplicate). */
 export function cloneShapesWithOffset(shapes: Shape[], dx: number, dy: number, idGen: () => string): Shape[] {
   return shapes.map(s => ({ ...s, id: idGen(), name: s.name + ' copy', points: s.points.map(q => ({ x: q.x + dx, y: q.y + dy })) }));
+}
+
+/** Fillet interior corners of a path with radius r (quadratic arc sampled at 1/4,1/2,3/4). */
+export function filletPath(pts: Vec[], r: number, closed = false): Vec[] {
+  if (r <= 0 || pts.length < 3) return pts;
+  const idxs = closed ? pts.map((_, i) => i) : pts.slice(1, -1).map((_, i) => i + 1);
+  const out: Vec[] = closed ? [] : [pts[0]];
+  const corner = (i: number) => {
+    const n = pts.length;
+    const prev = pts[(i - 1 + n) % n], curr = pts[i % n], next = pts[(i + 1) % n];
+    if (!closed && (i === 0 || i === n - 1)) return null;
+    const v1 = { x: prev.x - curr.x, y: prev.y - curr.y }, v2 = { x: next.x - curr.x, y: next.y - curr.y };
+    const l1 = Math.hypot(v1.x, v1.y), l2 = Math.hypot(v2.x, v2.y);
+    if (!l1 || !l2) return null;
+    const u1 = { x: v1.x / l1, y: v1.y / l1 }, u2 = { x: v2.x / l2, y: v2.y / l2 };
+    const dot = Math.max(-1, Math.min(1, u1.x * u2.x + u1.y * u2.y));
+    const theta = Math.acos(dot);
+    let t = r / Math.tan(theta / 2);
+    if (!isFinite(t) || t <= 0) t = r;
+    t = Math.min(t, l1 * 0.45, l2 * 0.45);
+    return { curr, A: { x: curr.x + u1.x * t, y: curr.y + u1.y * t }, B: { x: curr.x + u2.x * t, y: curr.y + u2.y * t } };
+  };
+  for (const i of idxs) {
+    const c = corner(i);
+    if (!c) { if (!closed) out.push(pts[i]); continue; }
+    out.push(c.A);
+    for (const tt of [0.25, 0.5, 0.75]) {
+      const mt = 1 - tt;
+      out.push({ x: mt * mt * c.A.x + 2 * mt * tt * c.curr.x + tt * tt * c.B.x, y: mt * mt * c.A.y + 2 * mt * tt * c.curr.y + tt * tt * c.B.y });
+    }
+    out.push(c.B);
+  }
+  if (!closed) out.push(pts[pts.length - 1]);
+  return out.length >= 2 ? out : pts;
+}
+export interface PtBox { x1: number; y1: number; x2: number; y2: number; }
+/** Alignment deltas (Illustrator/CAD ALIGN) for a set of bounding boxes. */
+export function alignDeltas(boxes: PtBox[], mode: 'left' | 'centerX' | 'right' | 'top' | 'middleY' | 'bottom'): { dx: number; dy: number }[] {
+  if (!boxes.length) return [];
+  const minX = Math.min(...boxes.map(b => b.x1)), maxX = Math.max(...boxes.map(b => b.x2));
+  const minY = Math.min(...boxes.map(b => b.y1)), maxY = Math.max(...boxes.map(b => b.y2));
+  return boxes.map(b => {
+    let dx = 0, dy = 0;
+    if (mode === 'left') dx = minX - b.x1;
+    if (mode === 'right') dx = maxX - b.x2;
+    if (mode === 'centerX') dx = (minX + maxX) / 2 - (b.x1 + b.x2) / 2;
+    if (mode === 'top') dy = minY - b.y1;
+    if (mode === 'bottom') dy = maxY - b.y2;
+    if (mode === 'middleY') dy = (minY + maxY) / 2 - (b.y1 + b.y2) / 2;
+    return { dx, dy };
+  });
 }

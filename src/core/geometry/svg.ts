@@ -8,7 +8,7 @@ export function shapeToSvg(s:Shape, mmToPx=1): string {
   switch(s.kind){
     case 'line': return `<line x1="${pts[0].x}" y1="${pts[0].y}" x2="${pts[pts.length-1].x}" y2="${pts[pts.length-1].y}" ${common}/>`;
     case 'polyline': return `<polyline points="${pts.map(p=>`${p.x},${p.y}`).join(' ')}" ${common}/>`;
-    case 'rect': { const b=bbox(pts); return `<rect x="${b.x1}" y="${b.y1}" width="${b.x2-b.x1}" height="${b.y2-b.y1}" ${common}/>`; }
+    case 'rect': { const b=bbox(pts); const rx=s.cornerRadiusMm?` rx="${s.cornerRadiusMm}"` : ''; return `<rect x="${b.x1}" y="${b.y1}" width="${b.x2-b.x1}" height="${b.y2-b.y1}"${rx} ${common}/>`; }
     case 'circle': { const r=pts[1]?pts[1].x:0; return `<circle cx="${pts[0].x}" cy="${pts[0].y}" r="${r}" ${common}/>`; }
     case 'ellipse': { const b=bbox(pts); return `<ellipse cx="${(b.x1+b.x2)/2}" cy="${(b.y1+b.y2)/2}" rx="${Math.abs(b.x2-b.x1)/2}" ry="${Math.abs(b.y2-b.y1)/2}" ${common}/>`; }
     case 'polygon': case 'hatch': return `<polygon points="${pts.map(p=>`${p.x},${p.y}`).join(' ')}" ${common}/>`;
