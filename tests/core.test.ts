@@ -339,3 +339,4 @@ describe('scanner stitch + true scale + pdf merge (replacement features)',()=>{
     expect(out.pages).toBe(3); expect(out.bytes.length).toBeGreaterThan(500);
   });
 });
+

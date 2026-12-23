@@ -79,3 +79,14 @@ describe('landing about + ownership footer',()=>{
     expect(html).toContain('linkedin.com/in/srinath-v-a26b372b7');
   });
 });
+
+import { runPrivacyAudit } from '../src/core/privacy';
+describe('privacy audit (device-only guarantee)',()=>{
+  it('audit passes: no cookies, no trackers, no uploads', async()=>{
+    const rows=await runPrivacyAudit();
+    expect(rows.length).toBeGreaterThanOrEqual(6);
+    expect(rows.find(r=>r.label==='Cookies')?.ok).toBe(true);
+    expect(rows.find(r=>r.label==='Trackers & analytics')?.ok).toBe(true);
+    expect(rows.find(r=>r.label==='Server uploads')?.ok).toBe(true);
+  });
+});

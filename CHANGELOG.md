@@ -126,3 +126,9 @@
 - Footer everywhere: © 2026 Srinath Vatchavari Venkateshan — All rights reserved · Created & developed by Srinath Vatchavari Venkateshan · LinkedIn / portfolio / email contacts.
 - Casual inspection deterrent: F12 / Ctrl+Shift+I,J,C / Ctrl+U blocked with a notice; right-click menu suppressed outside canvas/inputs. (Client-side deterrent only — source is public on GitHub.)
 - Tests: 67 pass.
+
+## 2.2.1 — Device-only privacy proof
+- Settings → Privacy check: live on-device audit (cookies, trackers, local storage items/quota, OPFS, server uploads, account) — all green verified in browser.
+- Code audit: the only fetch() in src is the same-origin WASM engine file; no XHR/beacon/WebSocket/cookies/analytics; no serverless functions in either hosting config (Cloudflare wrangler.toml / Netlify netlify.toml are static-only).
+- Landing FAQ gains "Where is my data stored?" — nowhere but the user's device.
+- Tests: 68 pass.

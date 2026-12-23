@@ -16,6 +16,7 @@ import { LangProvider, useLang, useT, translate, storedLang, persistLang, LANGS,
 import { detectPlatform, installSteps, isStandaloneNow } from '../core/install';
 import { buildDemoProject } from '../core/demo';
 import { storageEstimate, opfsAvailable } from '../core/storage/opfs';
+import { runPrivacyAudit, type PrivacyCheck as PC } from '../core/privacy';
 
 type View='landing'|'home'|'projects'|'learn'|'trace'|'draw'|'ortho'|'sheets'|'campus'|'portfolio'|'review'|'utilities'|'settings';
 const NAV:{id:View;label:string;icon:string}[]=[
@@ -193,7 +194,7 @@ export default function App(){
         <button className="btn small secondary" onClick={()=>setPaletteOpen(true)} aria-label={tt('app.commandPalette')}>🔍 ⌘K</button>
       </div>
       <StudioErrorBoundary resetKey={view+ (project?.id||'')}><React.Suspense fallback={<div className="card"><div className="skeleton" aria-label="Loading…"/><p className="muted" style={{marginTop:10}}>Opening… this loads only what you tapped, so the phone stays fast.</p></div>}>{renderView()}</React.Suspense></StudioErrorBoundary>
-      <footer className="muted small no-print" style={{marginTop:28,textAlign:'center'}}>ARQORA 2.2.0 · © 2026 Srinath Vatchavari Venkateshan — All rights reserved · Created & developed by Srinath Vatchavari Venkateshan · Offline-first PWA · Projects stored locally — export .arch backups regularly.</footer>
+      <footer className="muted small no-print" style={{marginTop:28,textAlign:'center'}}>ARQORA 2.2.1 · © 2026 Srinath Vatchavari Venkateshan — All rights reserved · Created & developed by Srinath Vatchavari Venkateshan · Offline-first PWA · Projects stored locally — export .arch backups regularly.</footer>
     </main>
 
     <nav className="bottom-nav no-print" aria-label="Mobile navigation">
@@ -408,6 +409,7 @@ function Home({projects,project,open,create,demo,backup,go,mode,canInstall,insta
         ['Will it run on my old phone?','Yes — that is the point. Light mode auto-enables on 2 GB phones: smaller photos, less memory, studios load only when you open them.'],
         ['What is a .arch file?','Your whole project saved as one portable file. Open it on phone or computer later — your file, no lock-in. Export backups regularly.'],
         ['Can faculty review my work?','Yes: Review gives stamped comments, a portable review file, jury presentation mode with timer + rubric scoring, and a printable jury report.'],
+        ['Where is my data stored? Is anything uploaded?','Nowhere but this device. ARQORA has no server and no database — projects live in your browser storage (IndexedDB/OPFS) on your phone/computer only. Run Settings → Privacy check anytime to verify: no cookies, no trackers, no uploads.'],
         ['Is my drawing “print-ready” automatically?','Sheets checks line weights, DPI, title block, scale and more before you export. It only says Ready when checks pass — warnings need your acknowledgement, exactly as a careful studio would.'],
       ].map(([q,a])=><details key={q}><summary>{q}</summary><p className="muted" style={{marginTop:6}}>{a}</p></details>)}
     </div>
@@ -435,6 +437,14 @@ function Projects({projects,currentId,open,remove,create,importF,exportP,notify}
         <button className="btn small danger" onClick={()=>remove(p.id)}>{t('projects.delete')}</button>
       </div>))}</div>}
   </div></div>;
+}
+function PrivacyCheckBox(){
+  const [rows,setRows]=useState<PC[]|null>(null); const [busy,setBusy]=useState(false);
+  const run=async()=>{ setBusy(true); setRows(await runPrivacyAudit()); setBusy(false); };
+  return <div style={{marginTop:12}}><strong>Privacy check — prove nothing leaves this device</strong>
+    <div style={{marginTop:6}}><button className="btn small secondary" onClick={run} disabled={busy}>{busy?'Checking…':'Run privacy check'}</button></div>
+    {rows && <ul style={{marginTop:8,lineHeight:1.7}}>{rows.map((r,i)=><li key={i}><span className="chip ok">{r.ok?'✓':'!'}</span> <strong>{r.label}:</strong> <span className="muted">{r.detail}</span></li>)}</ul>}
+    <p className="muted small">ARQORA has no server, no database and no account. Hosting (Cloudflare/Netlify) only serves static files like any website; your drawings, profile and projects are stored solely in this browser on this device (IndexedDB / OPFS / localStorage) until you export them yourself.</p></div>;
 }
 function FeedbackBox(){
   const [txt,setTxt]=useState('');
@@ -474,6 +484,7 @@ function Settings({theme,setTheme,mode,setMode,perfMode,perfReason,perfLight,onP
       <div className="row wrap"><button className="btn secondary" onClick={shortcuts}>Keyboard shortcuts</button><button className="btn secondary" onClick={exportAll}>Export all projects (JSON backup)</button></div>
       <p className="muted small" style={{marginTop:12}}>Offline: after first online visit the app shell is cached by the service worker and works without connection. New app updates need connectivity once. Projects are local files you control — no account, no uploads.</p>
       <div className="muted small" style={{marginTop:8}}><strong>iPhone/iPad:</strong> tap Share → “Add to Home Screen”. <strong>Android/Chrome:</strong> use the Install banner when it appears, or browser menu → Install app.</div>
+      <PrivacyCheckBox/>
       <FeedbackBox/>
       <h4>Getting help in-app</h4><ul className="muted small" style={{lineHeight:1.7}}><li>Every tool button shows a one-line hint when selected.</li><li>Trace: “Your drawing has not been calibrated yet” appears until you pick two points.</li><li>Sheets preflight explains each warning in plain language.</li></ul>
       <button className="btn small secondary" onClick={()=>notify('Tip dismissed for this session. Guidance hints can be ignored — they never change your geometry.')}>Dismiss tips (session)</button>
