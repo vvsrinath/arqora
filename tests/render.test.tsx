@@ -62,7 +62,20 @@ describe('landing page (separate first screen)',()=>{
   it('entered users skip landing to app Home',()=>{
     localStorage.setItem('arqora:entered','1');
     const html=renderToString(<App/>);
-    expect(html).toContain('Start here');
+    // SSR renders the loading skeleton first (projects load async client-side); shell chrome proves we skipped the landing
+    expect(html).toContain('Command palette');
+    expect(html).not.toContain('Everything in one place');
     localStorage.removeItem('arqora:entered');
+  });
+});
+describe('landing about + ownership footer',()=>{
+  it('shows why-created, developer story, copyright and contacts',()=>{
+    localStorage.removeItem('arqora:entered');
+    const html=renderToString(<App/>);
+    expect(html).toContain('Why ARQORA was created');
+    expect(html).toContain('Srinath Vatchavari Venkateshan');
+    expect(html).toContain('All rights reserved');
+    expect(html).toContain('vvsrinath0@gmail.com');
+    expect(html).toContain('linkedin.com/in/srinath-v-a26b372b7');
   });
 });

@@ -120,3 +120,9 @@
 - Fixed Sheets grid: desktop 1.6fr/1 split now lives in a min-width:901px media rule, so phones correctly stack to one column (inline styles previously overrode the responsive collapse).
 - Landing header links hide on small phones (Open button stays).
 - Tests: 66 pass. Desktop verified unchanged (Sheets 620/388px columns).
+
+## 2.2.0 — Ownership footer, About section, inspect deterrent
+- Landing About section: why ARQORA was created (students struggling with scattered/broken tools; one calm all-in-one for Civil/Mechanical/Architecture basics; more features from user recommendations) + developer story (Srinath Vatchavari Venkateshan, Mechanical Engineering background, interdisciplinary problem-solver).
+- Footer everywhere: © 2026 Srinath Vatchavari Venkateshan — All rights reserved · Created & developed by Srinath Vatchavari Venkateshan · LinkedIn / portfolio / email contacts.
+- Casual inspection deterrent: F12 / Ctrl+Shift+I,J,C / Ctrl+U blocked with a notice; right-click menu suppressed outside canvas/inputs. (Client-side deterrent only — source is public on GitHub.)
+- Tests: 67 pass.

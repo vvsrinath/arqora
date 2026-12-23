@@ -117,6 +117,12 @@ export default function App(){
   const undo=()=>{ const top=undoStack.current.pop(); if(!top||!project) return notify('Nothing to undo.'); redoStack.current.push(JSON.parse(JSON.stringify(project))); setProject(top.proj); clearTimeout(saveTimer.current); saveTimer.current=setTimeout(()=>persist(top.proj),300); notify(`Undid: ${top.label}`); };
   const redo=()=>{ const prev=redoStack.current.pop(); if(!prev||!project) return notify('Nothing to redo.'); undoStack.current.push({proj:JSON.parse(JSON.stringify(project)),label:'redo'}); setProject(prev); clearTimeout(saveTimer.current); saveTimer.current=setTimeout(()=>persist(prev),300); };
 
+  useEffect(()=>{ // Discourage casual inspection (client apps cannot fully prevent this; determined users can bypass — code is also public on GitHub)
+    const blockInspector=(e:KeyboardEvent)=>{ const k=e.key.toLowerCase(); if(e.key==='F12'||((e.ctrlKey||e.metaKey)&&e.shiftKey&&['i','j','c'].includes(k))||((e.ctrlKey||e.metaKey)&&k==='u')){ e.preventDefault(); notify('Developer tools are disabled in ARQORA.'); } };
+    const blockCtx=(e:MouseEvent)=>{ const t=e.target as HTMLElement; if(t.closest('.canvas-wrap')||t instanceof HTMLInputElement||t instanceof HTMLTextAreaElement||t instanceof HTMLSelectElement) return; e.preventDefault(); };
+    window.addEventListener('keydown',blockInspector,true); document.addEventListener('contextmenu',blockCtx,true);
+    return ()=>{ window.removeEventListener('keydown',blockInspector,true); document.removeEventListener('contextmenu',blockCtx,true); };
+  },[]);
   useEffect(()=>{ const h=(e:KeyboardEvent)=>{ const tag=(e.target as HTMLElement)?.tagName; const typing=tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT';
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){ e.preventDefault(); setPaletteOpen(v=>!v); }
     if(!typing&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){ e.preventDefault(); e.shiftKey?redo():undo(); }
@@ -187,7 +193,7 @@ export default function App(){
         <button className="btn small secondary" onClick={()=>setPaletteOpen(true)} aria-label={tt('app.commandPalette')}>🔍 ⌘K</button>
       </div>
       <StudioErrorBoundary resetKey={view+ (project?.id||'')}><React.Suspense fallback={<div className="card"><div className="skeleton" aria-label="Loading…"/><p className="muted" style={{marginTop:10}}>Opening… this loads only what you tapped, so the phone stays fast.</p></div>}>{renderView()}</React.Suspense></StudioErrorBoundary>
-      <footer className="muted small no-print" style={{marginTop:28,textAlign:'center'}}>ARQORA 2.1.0 · Offline-first PWA · Projects stored locally (IndexedDB + localStorage) — export .arch backups regularly. First load needs internet; then works offline.</footer>
+      <footer className="muted small no-print" style={{marginTop:28,textAlign:'center'}}>ARQORA 2.2.0 · © 2026 Srinath Vatchavari Venkateshan — All rights reserved · Created & developed by Srinath Vatchavari Venkateshan · Offline-first PWA · Projects stored locally — export .arch backups regularly.</footer>
     </main>
 
     <nav className="bottom-nav no-print" aria-label="Mobile navigation">
@@ -252,7 +258,7 @@ function Landing({onEnter,onDemo,onInstall,canInstall,installed,platform}:{onEnt
         <strong style={{fontSize:20,letterSpacing:'0.14em'}}>ARQORA</strong><span className="muted small" style={{display:'none'}}>Website</span>
         <span style={{flex:1}}/>
         <nav aria-label="Landing" style={{display:'flex',gap:18}} className="row wrap landing-links">
-          <a href="#features">Features</a><a href="#how">How it works</a><a href="#install">Install</a><a href="#faq">FAQ</a>
+          <a href="#features">Features</a><a href="#how">How it works</a><a href="#install">Install</a><a href="#about">About</a><a href="#faq">FAQ</a>
         </nav>
         <button className="btn" onClick={onEnter}>Open ARQORA →</button>
       </div>
@@ -317,6 +323,25 @@ function Landing({onEnter,onDemo,onInstall,canInstall,installed,platform}:{onEnt
         </div>
         {!installed && <button className="btn" style={{marginTop:18,minHeight:54,padding:'12px 26px'}} onClick={onInstall}>Install ARQORA {canInstall?'(one tap)':''}</button>}
       </section>
+      <section id="about" style={{marginTop:72,scrollMarginTop:90}}>
+        <p className="muted" style={{letterSpacing:'0.18em',fontWeight:700,fontSize:12}}>ABOUT</p>
+        <h2 style={{fontSize:32,margin:'8px 0 14px'}}>Why ARQORA was created</h2>
+        <div className="grid2">
+          <div className="card">
+            <h3 style={{marginTop:0}}>Born from student frustration</h3>
+            <p style={{lineHeight:1.75,color:'#404040'}}>Students were suffering with scattered, awkward and expensive tools — scanners that blur drawings, slide apps that break scale, websites that demand internet and daily limits just to merge a PDF. ARQORA was created as one calm, all-in-one place for the basics students actually do every day: trace a hand sketch, draw with measurements, check projections, present to a jury, and print a verified sheet-building from **Civil, Mechanical and Architecture** coursework. Today it carries a focused feature set; more will be added in the future based on recommendations from the students and faculty who use it.</p>
+          </div>
+          <div className="card">
+            <h3 style={{marginTop:0}}>About the developer</h3>
+            <p style={{lineHeight:1.75,color:'#404040'}}><strong>Srinath Vatchavari Venkateshan</strong> is a Mechanical Engineering student who builds software at the edges of his discipline. The idea for ARQORA was born watching fellow students struggle with barcode-like paid tools and complicated software for simple drafting work. Hyper-focused, interdisciplinary and highly curious by nature — and a determined problem solver — he built ARQORA to be the tool he wished students had from day one: simple enough for a first-year student, honest enough for a jury.</p>
+            <div className="row wrap" style={{marginTop:8}}>
+              <a className="btn small" href="https://www.linkedin.com/in/srinath-v-a26b372b7/" target="_blank" rel="noreferrer">LinkedIn</a>
+              <a className="btn small secondary" href="https://srinathvatchavarivenkateshan.netlify.app/" target="_blank" rel="noreferrer">Developer portfolio</a>
+              <a className="btn small secondary" href="mailto:vvsrinath0@gmail.com">vvsrinath0@gmail.com</a>
+            </div>
+          </div>
+        </div>
+      </section>
       <section id="faq" className="faq" style={{marginTop:72,scrollMarginTop:90}}>
         <h2 style={{fontSize:32,margin:'0 0 18px'}}>Questions, answered simply</h2>
         {[['Is ARQORA free? Do I need an account?','Free and account-free. Everything runs in your browser on your device — no sign-up, no uploads.'],['Does it work offline and on old phones?','Yes. Open once with internet, install, then everything works offline. Light mode auto-enables on 2 GB phones.'],['How is this different from CamScanner or Canva?','Scanners give you blurry photos; design apps break your 1:50 scale. ARQORA gives editable vectors at true scale with ISO line weights and print checks.'],['What does the file look like?','Your project saves as one open .arch file (a ZIP). Open it on any device — no lock-in, ever.']].map(([q,a])=><details key={q}><summary>{q}</summary><p className="muted" style={{marginTop:6}}>{a}</p></details>)}
@@ -327,7 +352,15 @@ function Landing({onEnter,onDemo,onInstall,canInstall,installed,platform}:{onEnt
         <button className="btn" style={{minHeight:58,padding:'16px 34px',fontSize:18,marginTop:10}} onClick={onEnter}>Open ARQORA →</button>
       </div>
     </main>
-    <footer style={{borderTop:'1px solid #ececec',padding:'22px 20px',textAlign:'center'}} className="muted small">ARQORA — From Hand Sketch to Architectural Reality · Offline-first PWA · Your drawings stay on your device</footer>
+    <footer style={{borderTop:'1px solid #ECE6DA',padding:'38px 20px 30px',background:'#FFFFFF'}}>
+      <div style={{maxWidth:1120,margin:'0 auto',textAlign:'center'}}>
+        <p style={{fontFamily:'Georgia,serif',letterSpacing:'0.22em',fontWeight:700,margin:'0 0 8px'}}>ARQORA</p>
+        <p className="muted small" style={{margin:'0 0 10px'}}>From Hand Sketch to Architectural Reality · Offline-first PWA · Your drawings stay on your device</p>
+        <p style={{margin:'0 0 10px'}}><a href="https://www.linkedin.com/in/srinath-v-a26b372b7/" target="_blank" rel="noreferrer">LinkedIn</a> · <a href="https://srinathvatchavarivenkateshan.netlify.app/" target="_blank" rel="noreferrer">Developer portfolio</a> · <a href="mailto:vvsrinath0@gmail.com">vvsrinath0@gmail.com</a></p>
+        <p className="small" style={{margin:'0 0 4px'}}>© 2026 Srinath Vatchavari Venkateshan. All rights reserved.</p>
+        <p className="muted small" style={{margin:0}}>Created &amp; developed by <strong>Srinath Vatchavari Venkateshan</strong> · Ownership of this product and website vests with the creator.</p>
+      </div>
+    </footer>
   </div>;
 }
 
