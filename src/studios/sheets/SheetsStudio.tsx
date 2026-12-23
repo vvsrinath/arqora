@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import type { ArqoraProject, Institution, Shape } from '../../core/model/types';
+import type { ArqoraProject, Institution, Shape, PlacedImage } from '../../core/model/types';
 import { SHEET_SIZES, uid } from '../../core/model/types';
 import { shapeToSvg, shapesToSvg } from '../../core/geometry/svg';
 import { bbox } from '../../core/geometry/utils';
@@ -20,6 +20,15 @@ export function trueScaleViewBox(b:{x1:number;y1:number;x2:number;y2:number}, pa
   return `${cx-wW/2} ${cy-wH/2} ${wW} ${wH}`;
 }
 export function parseScaleDen(scale:string): number { const m=/1\s*:\s*(\d+)/.exec(scale||''); return m? Math.max(1,parseInt(m[1],10)):50; }
+export function snapToGuides(value: number, targets: number[], tol = 6): { value: number; guide?: number } {
+  let best: number | null = null;
+  for (const t of targets) { if (Math.abs(value - t) <= tol && (best === null || Math.abs(value - t) < Math.abs(value - best))) best = t; }
+  return best !== null ? { value: best, guide: best } : { value };
+}
+export function placeholderImage(label: string, wMm: number, hMm: number): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260"><rect width="400" height="260" fill="#F4F1EA" stroke="#B4552D" stroke-width="3" stroke-dasharray="10 6"/><text x="200" y="135" text-anchor="middle" font-family="Georgia,serif" font-size="22" fill="#93431F">${label}</text></svg>`;
+  return 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svg)));
+}
 export interface PreflightIssue { level:'error'|'warning'|'ok'; msg:string; }
 
 export function preflight(p:ArqoraProject): PreflightIssue[] {
@@ -77,6 +86,10 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
   const [grayscale,setGrayscale]=useState(false);
   const [tiled,setTiled]=useState(false);
   const [scaleMode,setScaleMode]=useState<'auto'|'true'>('auto');
+  const [selImg,setSelImg]=useState<string|null>(null);
+  const [dragPrev,setDragPrev]=useState<{id:string;xMm:number;yMm:number}|null>(null);
+  const [guides,setGuides]=useState<{v?:number;h?:number}|null>(null);
+  const dragRef=useRef<{id:string;startX:number;startY:number;origX:number;origY:number}|null>(null);
   const [ackWarn,setAckWarn]=useState(false);
   const issues=useMemo(()=>preflight(project),[project]);
   const errors=issues.filter(i=>i.level==='error'), warnings=issues.filter(i=>i.level==='warning');
@@ -84,10 +97,59 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
   const printRef=useRef<HTMLDivElement>(null);
 
   const setPage=(patch:any)=>update(p=>({...p,pages:p.pages.map(x=>x.id===page.id?{...x,...patch}:x)}));
+  const addTemplate=(kind: string) => {
+    const mkText = (t: string, x: number, y: number, size = 90, align: any = 'left', bw?: number) => ({ id: uid(), kind: 'text' as const, layerId: 'text', name: t.slice(0, 24), points: [{ x, y }, { x: x + (bw || 1200), y }], stroke: '#1C1B17', strokeWidthMm: 0.25, fill: 'none', fillOpacity: 1, opacity: 1, dash: '', text: t, fontSizeMm: size, textAlign: align, textBoxWmm: bw });
+    const ph = (label: string, xMm: number, yMm: number, wMm: number, pgId: string, hMm = 160): PlacedImage => ({ id: uid(), name: label, dataUrl: placeholderImage(label, wMm, hMm), xMm, yMm, wMm, hMm: wMm * 0.62, pageId: pgId, opacity: 1 });
+    const np: any = { id: uid(), name: kind === 'portfolio' ? 'Portfolio Spread (left)' : kind === 'concept' ? 'Concept Sheet' : kind === 'site' ? 'Site Analysis' : 'Ortho Sheet', size: 'A3', orientation: 'landscape', widthMm: 420, heightMm: 297, marginMm: 10, shapeIds: [] as string[], imageIds: [] as string[] };
+    const newShapes: any[] = []; const newImages: PlacedImage[] = [];
+    if (kind === 'concept') {
+      newShapes.push(mkText('CONCEPT', 100, 160, 170, 'left', 2400));
+      newShapes.push(mkText('One line idea that drives the design. Add your concept note here — multi-line, wrapped text box.', 100, 420, 72, 'left', 1900));
+      newShapes.push(mkText('SITE PHOTO → replace the frame', 100, 1500, 72));
+      newImages.push(ph('SITE PHOTO', 100, 800, 200, np.id, 120));
+      newImages.push(ph('MATERIAL / MOOD', 2200, 800, 180, np.id, 120));
+    } else if (kind === 'site') {
+      newShapes.push(mkText('SITE ANALYSIS', 100, 160, 150, 'left', 2400));
+      const labels = ['SUN PATH', 'WIND', 'ACCESS & CONTEXT', 'SWOT'];
+      labels.forEach((lb, i) => { const x = 100 + (i % 2) * 2100, y = 500 + Math.floor(i / 2) * 950; newShapes.push(mkText(lb, x, y - 60, 80)); newImages.push(ph(lb, x, y, 190, np.id, 120)); });
+    } else if (kind === 'ortho') {
+      const maxDim = Math.max(1000, ...project.orthoBoxes.flatMap(b => [b.w, b.d, b.h + b.z])); const sc = 1500 / maxDim;
+      const addRect = (name: string, x: number, y: number, w: number, h: number) => newShapes.push({ id: uid(), kind: 'rect', layerId: 'walls', name, points: [{ x, y }, { x: x + w, y: y + h }], stroke: '#1C1B17', strokeWidthMm: 2, fill: 'none', fillOpacity: 1, opacity: 1, dash: '' });
+      newShapes.push(mkText(project.projection === 'first' ? 'ORTHOGRAPHIC — FIRST ANGLE' : 'ORTHOGRAPHIC — THIRD ANGLE', 100, 140, 110, 'left', 3400));
+      project.orthoBoxes.forEach(b => { addRect('Front: ' + b.name, 100 + b.x * sc, 300 + (-b.z - b.h) * sc + 1600 * sc, b.w * sc, b.h * sc); addRect('Top: ' + b.name, 100 + b.x * sc, 300 + b.y * sc + 1700 * sc, b.w * sc, b.d * sc); });
+      if (!project.orthoBoxes.length) newShapes.push(mkText('Add boxes in Orthographic Lab, then re-apply this template.', 100, 600, 90, 'left', 2600));
+    } else { // portfolio spread: two pages
+      newShapes.push(mkText('PORTFOLIO', 100, 160, 150));
+      newImages.push(ph('BEST WORK 01 — replace me', 100, 500, 240, np.id, 150));
+      newShapes.push(mkText('Project title, year, and one honest line about what it taught you.', 100, 2300, 72, 'left', 2400));
+    }
+    np.shapeIds = newShapes.map(x => x.id);
+    const extraPages: any[] = [];
+    if (kind === 'portfolio') { const np2 = { ...np, id: uid(), name: 'Portfolio Spread (right)', shapeIds: [] as string[], imageIds: [] as string[] }; const s2 = mkText('REFLECTION', 100, 160, 150); const txt = mkText('What worked, what the jury questioned, and what you would redesign. Skills learned: tracing, orthographic projection, sheet production.', 100, 500, 72, 'left', 2600); np2.shapeIds = [s2.id, txt.id]; extraPages.push(np2); newShapes.push(s2, txt); }
+    update(p => ({ ...p, shapes: [...p.shapes, ...newShapes], images: [...p.images, ...newImages], pages: [...p.pages, np, ...extraPages], activePageId: np.id }));
+    notify(`Template “${np.name}” created — replace the placeholder frames with your images (Place raster image), then edit text in Draw.`);
+  };
   const addPage=()=>{ const np={id:uid(),name:`Sheet ${project.pages.length+1}`,size:'A3' as const,orientation:'landscape' as const,widthMm:420,heightMm:297,marginMm:10,shapeIds:[],imageIds:[]}; update(p=>({...p,pages:[...p.pages,np],activePageId:np.id})); };
   const dupPage=()=>{ const np={...page,id:uid(),name:page.name+' copy'}; update(p=>({...p,pages:[...p.pages,np],activePageId:np.id})); };
   const delPage=()=>{ if(project.pages.length<=1) return notify('Keep at least one sheet.'); update(p=>{ const pages=p.pages.filter(x=>x.id!==page.id); return {...p,pages,activePageId:pages[0].id}; }); };
 
+  const knockout = async (img: PlacedImage) => {
+    try {
+      const im = await loadImg(img.dataUrl);
+      const maxD = 1200; const sc = Math.min(1, maxD / Math.max(im.width, im.height));
+      const c = document.createElement('canvas'); c.width = Math.round(im.width * sc); c.height = Math.round(im.height * sc);
+      const ctx = c.getContext('2d')!; ctx.drawImage(im, 0, 0, c.width, c.height);
+      const data = ctx.getImageData(0, 0, c.width, c.height);
+      for (let i = 0; i < data.data.length; i += 4) {
+        const lum = 0.299 * data.data[i] + 0.587 * data.data[i + 1] + 0.114 * data.data[i + 2];
+        data.data[i + 3] = lum > 248 ? 0 : lum > 232 ? Math.round((248 - lum) / 16 * 255) : 255;
+      }
+      ctx.putImageData(data, 0, 0);
+      const url = c.toDataURL('image/png');
+      update(pr => ({ ...pr, images: pr.images.map(x => x.id === img.id ? { ...x, knockoutWhite: !x.knockoutWhite, processedDataUrl: url } : x) }));
+      notify('White background knocked out — the image now blends over your drawing (Multiply).');
+    } catch { notify('Knockout failed for that image in this browser.'); }
+  };
   const onImage=async(f:File)=>{ try{ const perf=getPerfSettings(); const full=await loadImg(URL.createObjectURL(f)); const url=drawDownscaled(full, Math.min(1600, perf.maxImageDim*1.4)); const img=await loadImg(url); const wMm=page.widthMm*0.5, hMm=wMm*img.height/img.width; update(p=>({...p,images:[...p.images,{id:uid(),name:f.name,dataUrl:url,xMm:20,yMm:20,wMm,hMm,pageId:page.id,opacity:1}]})); notify(`Placed ${f.name} (sized for this device). Effective DPI at placed size: ${Math.round(img.width/(wMm/25.4))} DPI.`); }catch{ notify('Could not place that image. Try JPG/PNG/WebP.'); } };
 
   const downloadSheetsPack=async()=>{
@@ -158,6 +220,12 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
         <button className="btn small secondary" onClick={downloadTestStrip}>{tr('sheets.testStrip')}</button>
         <button className="btn small secondary" onClick={downloadSheetsPack}>{tr('sheets.pack')}</button>
         <label className="btn small secondary" style={{cursor:'pointer'}}>Place raster image<input type="file" accept="image/*" hidden onChange={e=>{const f=e.target.files?.[0]; if(f) onImage(f);}}/></label>
+        <span className="row wrap" style={{marginLeft:6}}><span className="muted small">Start from a template:</span>
+          <button className="btn small secondary" onClick={()=>addTemplate('concept')}>Concept Sheet</button>
+          <button className="btn small secondary" onClick={()=>addTemplate('site')}>Site Analysis Grid</button>
+          <button className="btn small secondary" onClick={()=>addTemplate('ortho')}>Orthographic Sheet</button>
+          <button className="btn small secondary" onClick={()=>addTemplate('portfolio')}>Portfolio Spread</button>
+        </span>
       </div>
     </div>
 
@@ -166,9 +234,20 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
         <div ref={printRef} className="print-area" style={{background:'#fff',border:'2px solid #111827',aspectRatio:`${page.widthMm}/${page.heightMm}`,position:'relative',overflow:'hidden',filter:grayscale?'grayscale(1) contrast(1.2)':'none'}} role="img" aria-label={`Sheet preview ${page.size}`}>
           <div style={{position:'absolute',inset:page.marginMm,display:'flex',flexDirection:'column'}}>
             <div style={{flex:1,position:'relative',overflow:'hidden'}} dangerouslySetInnerHTML={{__html:drawingSvg(page.widthMm,page.heightMm)}}/>
-            {project.images.filter(i=>i.pageId===page.id).map(img=>(
-              <img key={img.id} src={img.dataUrl} alt={img.name} style={{position:'absolute',left:`${img.xMm/page.widthMm*100}%`,top:`${img.yMm/page.heightMm*100}%`,width:`${img.wMm/page.widthMm*100}%`,opacity:img.opacity}}/>
-            ))}
+            {project.images.filter(i=>i.pageId===page.id).map(img=>{ const pos = dragPrev?.id===img.id? dragPrev : img; const cr = img.crop || {l:0,t:0,r:0,b:0}; const vw = Math.max(0.1, 1-cr.l-cr.r), vh = Math.max(0.1, 1-cr.t-cr.b);
+              return <div key={img.id} role="button" tabIndex={0} aria-label={`Image ${img.name} — drag to move`} style={{position:'absolute',left:`${pos.xMm/page.widthMm*100}%`,top:`${pos.yMm/page.heightMm*100}%`,width:`${img.wMm/page.widthMm*100}%`,height:`${img.hMm/page.heightMm*100}%`,overflow:'hidden',outline: selImg===img.id? '2px solid #B4552D':'1px dashed rgba(180,85,45,0.35)',cursor:'move',touchAction:'none',clipPath: img.frameShape==='circle'? 'circle(50% at 50% 50%)': img.frameShape==='arch'? 'inset(0 0 0 0 round 999px 999px 0 0)': undefined}}
+                onPointerDown={e=>{ e.preventDefault(); (e.target as HTMLElement).setPointerCapture?.(e.pointerId); setSelImg(img.id); const r=(e.currentTarget.parentElement as HTMLElement).getBoundingClientRect(); dragRef.current={id:img.id,startX:e.clientX,startY:e.clientY,origX:img.xMm,origY:img.yMm}; (window as any).__dragScale={rx:r.width/page.widthMm, ry:r.height/page.heightMm}; }}
+                onPointerMove={e=>{ const d=dragRef.current; if(!d||d.id!==img.id) return; const sc=(window as any).__dragScale||{rx:1,ry:1}; let nx=d.origX+(e.clientX-d.startX)/sc.rx, ny=d.origY+(e.clientY-d.startY)/sc.ry;
+                  const others=project.images.filter(x=>x.pageId===page.id&&x.id!==img.id);
+                  const tx=[page.marginMm, page.widthMm/2-img.wMm/2, page.widthMm-page.marginMm-img.wMm, ...others.flatMap(o=>[o.xMm,o.xMm+o.wMm-img.wMm,o.xMm+o.wMm/2-img.wMm/2])];
+                  const ty=[page.marginMm, page.heightMm/2-img.hMm/2, ...others.flatMap(o=>[o.yMm,o.yMm+o.hMm-img.hMm,o.yMm+o.hMm/2-img.hMm/2])];
+                  const sx=snapToGuides(nx,tx), sy=snapToGuides(ny,ty); nx=sx.value; ny=sy.value;
+                  setGuides({v:sx.guide, h:sy.guide}); setDragPrev({id:img.id,xMm:nx,yMm:ny}); }}
+                onPointerUp={e=>{ const d=dragRef.current; if(d&&dragPrev?.id===img.id){ update(pr=>({...pr,images:pr.images.map(x=>x.id===img.id?{...x,xMm:dragPrev.xMm,yMm:dragPrev.yMm}:x)})); } dragRef.current=null; setDragPrev(null); setGuides(null); }}>
+                <img src={img.knockoutWhite&&img.processedDataUrl? img.processedDataUrl: img.dataUrl} alt={img.name} draggable={false} style={{position:'absolute',width:`${100/vw}%`,height:`${100/vh}%`,left:`${-(cr.l/vw)*100}%`,top:`${-(cr.t/vh)*100}%`,objectFit:'fill',opacity:img.opacity,mixBlendMode: img.blendMode==='multiply'? 'multiply': img.blendMode==='overlay'? 'overlay': undefined}}/>
+              </div>; })}
+            {guides?.v!==undefined && guides?.v!==null && <div style={{position:'absolute',left:`${guides.v/page.widthMm*100}%`,top:0,bottom:0,width:2,background:'#D6336C',pointerEvents:'none'}} aria-hidden/>}
+            {guides?.h!==undefined && guides?.h!==null && <div style={{position:'absolute',top:`${guides.h/page.heightMm*100}%`,left:0,right:0,height:2,background:'#D6336C',pointerEvents:'none'}} aria-hidden/>}
             {grayscale && <div style={{position:'absolute',top:6,right:6}}><span className="chip warn">Grayscale check: thin lines &lt;0.18mm may drop out</span></div>}
           </div>
           <div style={{position:'absolute',left:page.marginMm,right:page.marginMm,bottom:Math.max(4,page.marginMm-28)}}>
@@ -180,6 +259,16 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
           <p className="muted small">Print each tile at 100% (actual size), overlap 10 mm, align registration marks (+ in corners), tape from the back. Assembly: left→right, top→bottom. Tile page numbers are shown above.</p>
           <button className="btn small" onClick={printPdf}>Print tiled PDF (100%)</button>
         </div>}
+        {selImg && (()=>{ const img=project.images.find(x=>x.id===selImg); if(!img) return null; const setImg=(patch:any)=>update(p=>({...p,images:p.images.map(x=>x.id===img.id?{...x,...patch}:x)})); const cr=img.crop||{l:0,t:0,r:0,b:0};
+          return <div className="toolbar" style={{marginTop:12}} role="region" aria-label="Selected image properties">
+            <strong className="muted small">Image: {img.name}</strong>
+            <label style={{margin:0}}>Opacity<input type="range" min={0.1} max={1} step={0.05} value={img.opacity} onChange={e=>setImg({opacity:+e.target.value})} style={{width:110,marginLeft:6}}/></label>
+            <label style={{margin:0}}>Blend<select value={img.blendMode||'normal'} onChange={e=>setImg({blendMode:e.target.value})} style={{width:112,marginLeft:6}}><option value="normal">Normal</option><option value="multiply">Multiply</option><option value="overlay">Overlay</option></select></label>
+            <label style={{margin:0}}>Frame<select value={img.frameShape||'rect'} onChange={e=>setImg({frameShape:e.target.value})} style={{width:104,marginLeft:6}}><option value="rect">Rectangle</option><option value="circle">Circle</option><option value="arch">Arch top</option></select></label>
+            <button className={`btn small ${img.knockoutWhite?'':'secondary'}`} onClick={()=>knockout(img)}>{img.knockoutWhite?'✓ White knocked out':'Knock out white bg'}</button>
+            <span className="row" style={{gap:4}} aria-label="Crop percentages">{(['l','t','r','b'] as const).map(k=><label key={k} style={{margin:0,textTransform:'uppercase'}}>{k}<input type="number" min={0} max={80} value={Math.round((cr[k]||0)*100)} onChange={e=>setImg({crop:{...cr,[k]:Math.max(0,Math.min(0.8,(+e.target.value||0)/100))}})} style={{width:58,marginLeft:4}}/>%</label>)}</span>
+            <button className="btn small danger" onClick={()=>{ update(p=>({...p,images:p.images.filter(x=>x.id!==img.id)})); setSelImg(null); }}>Remove</button>
+          </div>; })()}
         <div className="card" style={{marginTop:12}}>
           <h3>{tr('sheets.placed')}</h3>
           {project.images.filter(i=>i.pageId===page.id).length===0? <p className="muted">None. Use “Place raster image” above.</p> : project.images.filter(i=>i.pageId===page.id).map(img=>(

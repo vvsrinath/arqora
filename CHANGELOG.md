@@ -160,3 +160,12 @@
 - crates/image-processing, sketch-tracer, orthographic-engine, pdf-preflight now contain real tested Rust (10 cargo tests passing) mirroring the shipped algorithms; crates/README.md maps shipped vs native crates.
 - Pinch-zoom hardened: pointercancel clears pinch state; double-click empty canvas fits view (same fit logic as Fit button/Fit-on-open).
 - README "Known limitations" rewritten to current truth (WASM shipped, booleans/hidden-lines/WebGL/pdf.js/Harris/pinch all implemented); stale Milestone-1 claims removed.
+
+## 2.5.0 — Adobe-grade layers, images, type & templates; transform handles + smart guides
+- Layers (Draw): per-layer opacity slider + blend modes (Normal/Multiply/Overlay/Screen/Darken), rendered as grouped SVG opacity/mix-blend; exports carry layer opacity.
+- Shapes: gradient fills (from/to/angle), drop shadows, rectangle corner radius, opacity — in canvas, SVG export, Sheets and PNG/PDF renders.
+- Text: multi-line wrapped text boxes (box width, line spacing, alignment) in Draw properties + contextual bar; wraps in SVG export via shared wrapText.
+- Sheets images: drag to move with magenta smart guides (snap to margins/centre/other images), non-destructive crop (L/T/R/B %), frame shapes (rect/circle/arch), opacity + blend mode, one-click white knockout (canvas alpha, stored on device).
+- Sheets templates: Concept Sheet, Site Analysis Grid, Orthographic Sheet, Portfolio Spread (2 pages) — pre-placed placeholder frames + typography hierarchy, per-sheet shape filters preset.
+- Draw UX: on-canvas 8-point transform bounding box (corner/edge scale, rotate handle, Shift=aspect/45°, Alt=from centre), contextual properties bar for the selection, Space+drag pan, Alt+drag duplicate, two-finger tap undo, CAD prompt line.
+- Tests: 78 pass (wrap/gradient/guides/marquee/fillet).

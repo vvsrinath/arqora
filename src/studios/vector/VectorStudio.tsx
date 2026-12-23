@@ -5,7 +5,7 @@ import { bbox, hitTest, snapPoint, dist, douglasPeucker, offsetPolyline, rotateP
 import { simplifyPointsWasm } from '../../core/wasm/kernel';
 import { useT } from '../../core/i18n';
 import { parseDxf } from '../../core/geometry/dxf';
-import { shapeToSvg, shapesToSvg, parseSvg } from '../../core/geometry/svg';
+import { shapeToSvg, shapesToSvg, parseSvg, gradientDef, shadowFilterDef } from '../../core/geometry/svg';
 
 interface Props { project: ArqoraProject; update: (fn:(p:ArqoraProject)=>ArqoraProject, label?:string)=>void; updateLive?: (fn:(p:ArqoraProject)=>ArqoraProject)=>void; pushUndo?: (label?:string)=>void; commitLive?: (label?:string)=>void; mode: string; notify:(m:string)=>void; onOpenTrace:()=>void; onUndo?:()=>void; }
 
@@ -67,7 +67,10 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   const pointersRef=useRef(new Map<number,{x:number;y:number}>());
   const pinchRef=useRef<{d:number;cx:number;cy:number}|null>(null);
   const longPressRef=useRef<any>(null);
-  const dragRef=useRef<{mode:string; start:Vec; orig:Shape|null; origAll?:Record<string,Shape>; nodeIdx:number; shapeId:string; selIds?:string[]}|null>(null);
+  const [spaceDown,setSpaceDown]=useState(false);
+  const tapRef=useRef<{t:number;d:number}|null>(null);
+  useEffect(()=>{ const dn=(e:KeyboardEvent)=>{ if(e.code==='Space'&&!(e.target instanceof HTMLInputElement)&&!(e.target instanceof HTMLTextAreaElement)){ setSpaceDown(true); } }; const up=(e:KeyboardEvent)=>{ if(e.code==='Space') setSpaceDown(false); }; window.addEventListener('keydown',dn); window.addEventListener('keyup',up); return ()=>{ window.removeEventListener('keydown',dn); window.removeEventListener('keyup',up); }; },[]);
+  const dragRef=useRef<{mode:string; start:Vec; orig:Shape|null; origAll?:Record<string,Shape>; nodeIdx:number; shapeId:string; selIds?:string[]; handle?:string; center?:Vec; origCorner?:Vec; startAng?:number}|null>(null);
   const fileRef=useRef<HTMLInputElement>(null);
   const clipboardRef=useRef<Shape[]>([]);
   const dxfRef=useRef<HTMLInputElement>(null);
@@ -113,7 +116,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   };
   const onDown=(e:React.PointerEvent)=>{
     pointersRef.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    if(pointersRef.current.size===2){ const pts=[...pointersRef.current.values()]; pinchRef.current={d:Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y),cx:(pts[0].x+pts[1].x)/2,cy:(pts[0].y+pts[1].y)/2}; dragRef.current=null; return; }
+    if(pointersRef.current.size===2){ tapRef.current={t:Date.now(),d:0}; const pts=[...pointersRef.current.values()]; pinchRef.current={d:Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y),cx:(pts[0].x+pts[1].x)/2,cy:(pts[0].y+pts[1].y)/2}; dragRef.current=null; return; }
     if(pointersRef.current.size>1) return;
     svgRef.current?.setPointerCapture(e.pointerId);
     if(longPressRef.current) clearTimeout(longPressRef.current);
@@ -129,6 +132,16 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
       const A=project.shapes.find(x=>x.id===joinFirst.id), B=project.shapes.find(x=>x.id===hitE.id);
       if(A&&B){ const merged=joinPathsAt(A.points,joinFirst.end,B.points,hitE.end); if(merged){ update(pr=>({...pr,shapes:[...pr.shapes.filter(x=>x.id!==A.id&&x.id!==B.id), makeShape({...A,id:uid(),name:A.name+' joined',points:merged})]})); notify('Joined at your chosen endpoints. Undo to restore.'); } }
       setJoinFirst(null); return; }
+    if(spaceDown){ dragRef.current={mode:'pan',start:raw,orig:null,nodeIdx:-1,shapeId:''}; return; }
+    if(tool==='select' && selIds.length){
+      const selShapes0=project.shapes.filter(x=>selIds.includes(x.id));
+      if(selShapes0.length){ const bb=bbox(selShapes0.flatMap(x=>x.points)); const cx0=(bb.x1+bb.x2)/2, cy0=(bb.y1+bb.y2)/2;
+        const handles: Record<string,Vec> = { nw:{x:bb.x1,y:bb.y1}, n:{x:cx0,y:bb.y1}, ne:{x:bb.x2,y:bb.y1}, e:{x:bb.x2,y:cy0}, se:{x:bb.x2,y:bb.y2}, s:{x:cx0,y:bb.y2}, sw:{x:bb.x1,y:bb.y2}, w:{x:bb.x1,y:cy0} };
+        const rotPt={x:cx0,y:bb.y1-46/view.k-14};
+        if(dist(raw,rotPt) < 20/view.k+10){ pushUndo?.('rotate'); dragRef.current={mode:'rotate',start:p,orig:null,origAll:Object.fromEntries(selShapes0.map(x=>[x.id,JSON.parse(JSON.stringify(x))])),nodeIdx:-1,shapeId:'',selIds:[...selIds],center:{x:cx0,y:cy0},startAng:Math.atan2(p.y-cy0,p.x-cx0)} as any; return; }
+        for(const hid of Object.keys(handles)){ if(dist(raw,handles[hid]) < 18/view.k+8){ pushUndo?.('transform'); dragRef.current={mode:'transform',start:p,orig:null,origAll:Object.fromEntries(selShapes0.map(x=>[x.id,JSON.parse(JSON.stringify(x))])),nodeIdx:-1,shapeId:'',selIds:[...selIds],handle:hid,center:{x:cx0,y:cy0},origCorner:handles[hid]} as any; return; } }
+      }
+    }
     if(tool==='select'||tool==='node'){ pushUndo?.('move shape');
       // node hit first
       if(tool==='node'&&selId){ const s=project.shapes.find(x=>x.id===selId); if(s){ const idx=s.points.findIndex(q=>dist(q,raw)<22/view.k+8); if(idx>=0){ dragRef.current={mode:'node',start:p,orig:JSON.parse(JSON.stringify(s)),nodeIdx:idx,shapeId:s.id}; return; }
@@ -139,6 +152,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
       for(let i=project.shapes.length-1;i>=0;i--){ const s=project.shapes[i]; const layer=project.layers.find(l=>l.id===s.layerId); if(layer?.locked) continue; if(hitTest(s,p,18/view.k)){
         const nextIds = e.shiftKey ? (selIds.includes(s.id)? selIds.filter(x=>x!==s.id): [...selIds,s.id]) : (s.groupId? project.shapes.filter(x=>x.groupId===s.groupId).map(x=>x.id):[s.id]);
         setSelIds(nextIds);
+        if(e.altKey){ const srcs=project.shapes.filter(x=>nextIds.includes(x.id)); const clones=cloneShapesWithOffset(srcs,0,0,uid); update(pr=>({...pr,shapes:[...pr.shapes,...clones]})); setSelIds(clones.map(x=>x.id)); dragRef.current={mode:'move',start:p,orig:JSON.parse(JSON.stringify(clones[0])),origAll:Object.fromEntries(clones.map(x=>[x.id,JSON.parse(JSON.stringify(x))])),nodeIdx:-1,shapeId:clones[0]?.id||'',selIds:clones.map(x=>x.id)}; notify('Duplicated — drag to move the copy (Alt+drag).'); return; }
         dragRef.current={mode:'move',start:p,orig:JSON.parse(JSON.stringify(s)),origAll:Object.fromEntries(project.shapes.filter(x=>nextIds.includes(x.id)).map(x=>[x.id,JSON.parse(JSON.stringify(x))])),nodeIdx:-1,shapeId:s.id,selIds:nextIds}; return; } }
       dragRef.current={mode:'marquee',start:p,orig:null,nodeIdx:-1,shapeId:''}; setMarquee({x1:p.x,y1:p.y,x2:p.x,y2:p.y}); return;
     }
@@ -166,6 +180,19 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
     const raw=toWorld(e); let p=snapped(raw); if(tool==='pencil') p=raw; setCursor(p);
     const drag=dragRef.current;
     if(drag?.mode==='pan'){ setView(v=>({...v,x:v.x+(raw.x-drag.start.x),y:v.y+(raw.y-drag.start.y)})); drag.start=raw; return; }
+    if((drag?.mode==='transform'||drag?.mode==='rotate')&&drag.origAll&&drag.center){
+      const c=drag.center; const origAll=drag.origAll; const ids=drag.selIds||Object.keys(origAll);
+      if(drag.mode==='rotate'){ let dAng=Math.atan2(p.y-c.y,p.x-c.x)-(drag.startAng||0); if(e.shiftKey){ const step=Math.PI/4; dAng=Math.round(dAng/step)*step; } const deg=dAng*180/Math.PI; live(pr=>({...pr,shapes:pr.shapes.map(sh=>{ const o=origAll[sh.id]; if(!o) return sh; return {...sh,points:rotatePts(o.points,deg,c)}; })})); }
+      else { const oc=drag.origCorner||c; const opp={x: oc.x===c.x? oc.x : (Math.abs(oc.x-c.x)<1? c.x : 2*c.x-oc.x), y: oc.y===c.y? oc.y : (Math.abs(oc.y-c.y)<1? c.y : 2*c.y-oc.y)};
+        let sx=(p.x-opp.x)/Math.max(1e-9,(oc.x-opp.x)||1e-9), sy=(p.y-opp.y)/Math.max(1e-9,(oc.y-opp.y)||1e-9);
+        const hnd=drag.handle||'se';
+        if(e.altKey||e.metaKey){ const m=(Math.abs(sx)+Math.abs(sy))/2; sx=m; sy=m; }
+        else if(e.shiftKey && hnd.length===2){ const m=(Math.abs(sx)+Math.abs(sy))/2; sx=Math.sign(sx||1)*m; sy=Math.sign(sy||1)*m; }
+        if(!hnd.includes('e')&&!hnd.includes('w')) sx=1; if(!hnd.includes('n')&&!hnd.includes('s')) sy=1;
+        if(hnd==='n'||hnd==='s') sx=1; if(hnd==='e'||hnd==='w') sy=1;
+        live(pr=>({...pr,shapes:pr.shapes.map(sh=>{ const o=origAll[sh.id]; if(!o) return sh; return {...sh,points:o.points.map(q=>({x:opp.x+(q.x-opp.x)*sx, y:opp.y+(q.y-opp.y)*sy}))}; })}));
+      }
+      return; }
     if(drag?.mode==='move'&&drag.orig){ const dx=p.x-drag.start.x, dy=p.y-drag.start.y; const ids=drag.selIds&&drag.selIds.length?drag.selIds:[drag.shapeId]; live(pr=>({...pr,shapes:pr.shapes.map(s=>{ if(!ids.includes(s.id)) return s; const o=drag.origAll?.[s.id]||drag.orig!; return {...s,points:o.points.map(q=>({x:q.x+dx,y:q.y+dy}))}; })})); return; }
     if(drag?.mode==='node'&&drag.orig){ live(pr=>({...pr,shapes:pr.shapes.map(s=>{ if(s.id!==drag.shapeId) return s; const pts=s.points.map((q,i)=> i===drag.nodeIdx? {...p}:q); return {...s,points:pts}; })})); return; }
     if(drag?.mode==='marquee'){ setMarquee(m=> m? {...m,x2:p.x,y2:p.y}: {x1:drag.start.x,y1:drag.start.y,x2:p.x,y2:p.y}); return; }
@@ -175,7 +202,8 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   const onUp=(e:React.PointerEvent)=>{
     if(longPressRef.current) clearTimeout(longPressRef.current);
     pointersRef.current.delete(e.pointerId); if(pointersRef.current.size<2) pinchRef.current=null;
-    const drag=dragRef.current; dragRef.current=null; if(drag?.mode==='move'||drag?.mode==='node') commitLive?.('move shape');
+    if(pointersRef.current.size===0&&tapRef.current){ const dt=Date.now()-tapRef.current.t; tapRef.current=null; if(dt<300){ onUndo?.(); notify('Undone (two-finger tap).'); } }
+    const drag=dragRef.current; dragRef.current=null; if(drag?.mode==='move'||drag?.mode==='node'||drag?.mode==='transform'||drag?.mode==='rotate') commitLive?.('transform');
     if(drag?.mode==='marquee'&&marquee){ const hits=shapesInMarquee(project.shapes,marquee); const ids=hits.map(x=>x.id); setSelIds(e.shiftKey? [...new Set([...selIds,...ids])] : ids); if(ids.length) notify(ids.length+' shape(s) selected. Drag to move them together.'); setMarquee(null); }
     if(drag?.mode==='freehand'&&draftPts.length>3){ const base={layerId:activeLayer,stroke,strokeWidthMm:weight,fill:'none',dash:''}; const pts = tool==='pencil'? chaikin(draftPts,2) : douglasPeucker(draftPts,1); commitShape(makeShape({...base,kind:'path',name: tool==='pencil'?'Pencil sketch':'Freehand',points:pts})); }
     setDraftPts(prev=> drag?.mode==='freehand'? []:prev);
@@ -278,6 +306,14 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
           {['hatch-brick','hatch-concrete','hatch-earth','hatch-timber','hatch-glass','hatch-stone','hatch-insulation'].map(hp=><option key={hp} value={hp}>{hp.replace('hatch-','')}</option>)}</select>}
       </div>
 {favTools.length>0 && <div className="row wrap no-print" style={{marginBottom:8}} aria-label="Favourite tools"><strong className="muted small">★ Favourites:</strong>{favTools.map(fid=>{ const ft=TOOLS.find(x=>x.id===fid); if(!ft) return null; return <button key={fid} className={`btn small ${tool===fid?'':'secondary'}`} onClick={()=>setTool(ft.id)}>{ft.icon} {tr('tool.'+ft.id)}</button>; })}</div>}
+{sel && <div className="toolbar no-print" style={{marginBottom:10,padding:'8px 12px'}} role="region" aria-label="Selection properties">
+        <span className="muted small" style={{fontWeight:700}}>Selected: {sel.name}</span>
+        <label style={{margin:0}}>Stroke<input type="color" value={sel.stroke.startsWith('#')?sel.stroke:'#111827'} onChange={e=>mutateSel(x=>({...x,stroke:e.target.value}))} style={{width:38,height:30,padding:1,marginLeft:6}}/></label>
+        <label style={{margin:0}}>Weight<select value={sel.strokeWidthMm} onChange={e=>mutateSel(x=>({...x,strokeWidthMm:+e.target.value}))} style={{width:84,marginLeft:6}}>{LINE_WEIGHTS.map(w=><option key={w} value={w}>{w} mm</option>)}</select></label>
+        <label style={{margin:0}}>Dash<select value={Object.entries(DASHES).find(([,v])=>v===sel.dash)?.[0]||'Continuous'} onChange={e=>mutateSel(x=>({...x,dash:DASHES[e.target.value]}))} style={{width:120,marginLeft:6}}>{Object.keys(DASHES).map(d=><option key={d}>{d}</option>)}</select></label>
+        <label style={{margin:0}}>Opacity<input type="range" min={0.1} max={1} step={0.05} value={sel.opacity??1} onChange={e=>mutateSel(x=>({...x,opacity:+e.target.value}))} style={{width:110,marginLeft:6}}/></label>
+        {sel.kind==='text' && <><label style={{margin:0}}>Size<select value={sel.fontSizeMm||3.5} onChange={e=>mutateSel(x=>({...x,fontSizeMm:+e.target.value}))} style={{width:84,marginLeft:6}}>{[2,2.5,3,3.5,5,7,10].map(v=><option key={v} value={v}>{v} mm</option>)}</select></label><label style={{margin:0}}>Align<select value={sel.textAlign||'left'} onChange={e=>mutateSel(x=>({...x,textAlign:e.target.value as any}))} style={{width:96,marginLeft:6}}><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select></label></>}
+      </div>}
       <p className="muted" role="status">{TOOLS.find(t=>t.id===tool)?.hint} {snapKind?`· Snapped: ${snapKind}`:''} · Cursor {cursor.x.toFixed(0)}, {cursor.y.toFixed(0)} mm · Scroll to zoom, right-drag / Pan tool to move.</p>
 
 {mode==='beginner' && <div className="card" style={{marginBottom:12}} role="status"><div className="row wrap" aria-label="Quick tools for beginners">
@@ -299,9 +335,12 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
               <pattern id="hatch-glass" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M0 16L16 0" stroke="#2563eb" strokeWidth="1"/></pattern>
               <pattern id="hatch-stone" width="28" height="20" patternUnits="userSpaceOnUse"><path d="M0 10L10 0L20 10L28 2 M0 20L8 12L18 20" stroke="#4b5563" strokeWidth="1" fill="none"/></pattern>
               <pattern id="hatch-insulation" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M2 10Q7 2 12 10Q17 18 18 10" stroke="#7c3aed" strokeWidth="1" fill="none"/></pattern>
+{visibleShapes.filter(sh=>sh.fill==='gradient').map(sh=><g key={'gd'+sh.id} dangerouslySetInnerHTML={{__html: gradientDef(sh)}}/>)}
+              {visibleShapes.some(sh=>sh.shadow) && <g dangerouslySetInnerHTML={{__html: shadowFilterDef()}}/>}
             </defs>
             {showGrid && <rect x={view.x-500} y={view.y-500} width={vbW+1000} height={vbH+1000} fill="url(#gridp)"/>}
-            {visibleShapes.map(s=>{
+{project.layers.filter(l=>l.visible).map(layer=>{ const layerShapes=visibleShapes.filter(x=>x.layerId===layer.id); if(!layerShapes.length) return null; return <g key={layer.id} opacity={layer.opacity??1} style={layer.blendMode&&layer.blendMode!=='normal'?{mixBlendMode:layer.blendMode}:undefined}>
+            {layerShapes.map(s=>{
               const b=bbox(s.points); const isSel=selIds.includes(s.id);
               const effFill = s.kind==='hatch' ? (s.fill && s.fill!=='none'? s.fill:'url(#hatch-concrete)') : s.fill;
               const renderShape={...s, fill:effFill};
@@ -313,6 +352,10 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
                 {isSel && joinFirst?.id===s.id && <circle cx={(joinFirst.end==='start'? s.points[0]: s.points[s.points.length-1]).x} cy={(joinFirst.end==='start'? s.points[0]: s.points[s.points.length-1]).y} r={20/view.k+6} fill="none" stroke="#B4552D" strokeWidth={3/view.k}/>}
               </g>;
             })}
+            </g>; })}
+            {visibleShapes.filter(x=>!project.layers.some(l=>l.id===x.layerId)).map(s=>{ const b=bbox(s.points); const isSel=selIds.includes(s.id); const effFill=s.fill; return <g key={s.id}><g dangerouslySetInnerHTML={{__html: shapeToSvg({...s,fill:effFill},1/view.k*1.6)}} />{isSel && <rect x={b.x1-15} y={b.y1-15} width={Math.max(20,b.x2-b.x1+30)} height={Math.max(20,b.y2-b.y1+30)} fill="none" stroke="#B4552D" strokeWidth={2/view.k} strokeDasharray="8 4"/>}</g>; })}
+{tool==='select' && selIds.length>0 && (()=>{ const selSh=project.shapes.filter(x=>selIds.includes(x.id)); if(!selSh.length) return null; const bb=bbox(selSh.flatMap(x=>x.points)); const cx=(bb.x1+bb.x2)/2, cy=(bb.y1+bb.y2)/2; const hs:Vec[]=[{x:bb.x1,y:bb.y1},{x:cx,y:bb.y1},{x:bb.x2,y:bb.y1},{x:bb.x2,y:cy},{x:bb.x2,y:bb.y2},{x:cx,y:bb.y2},{x:bb.x1,y:bb.y2},{x:bb.x1,y:cy}]; const rot={x:cx,y:bb.y1-46/view.k-14};
+        return <g pointerEvents="none"><rect x={bb.x1} y={bb.y1} width={Math.max(10,bb.x2-bb.x1)} height={Math.max(10,bb.y2-bb.y1)} fill="none" stroke="#B4552D" strokeWidth={1.6/view.k}/><line x1={cx} y1={bb.y1} x2={rot.x} y2={rot.y} stroke="#B4552D" strokeWidth={1.6/view.k}/><circle cx={rot.x} cy={rot.y} r={11/view.k+4} fill="#fff" stroke="#B4552D" strokeWidth={2/view.k}/><text x={rot.x} y={rot.y+5/view.k+2} textAnchor="middle" fontSize={13/view.k+3} fill="#B4552D" fontWeight="700">↻</text>{hs.map((h,i)=><rect key={i} x={h.x-(8/view.k+2)} y={h.y-(8/view.k+2)} width={(8/view.k+2)*2} height={(8/view.k+2)*2} fill="#fff" stroke="#B4552D" strokeWidth={1.8/view.k}/>)}</g>; })()}
             {previewDraft && <g dangerouslySetInnerHTML={{__html: shapeToSvg(previewDraft)}}/>}
             {draftPts.length>0 && (tool==='line'||tool==='polyline'||tool==='rect'||tool==='dimension'||tool==='measure'||tool==='circle'||tool==='polygon'||tool==='ellipse') && (()=>{ const a=draftPts[draftPts.length-1]; const d=dist(a,cursor); const ang=((Math.atan2(-(cursor.y-a.y),cursor.x-a.x)*180/Math.PI)+360)%360; const label=`${d.toFixed(0)} mm · ${ang.toFixed(0)}° · ${(d/scaleDen).toFixed(1)} on paper`; const fs2=Math.max(28,60/view.k*0.6); return <g pointerEvents="none"><rect x={cursor.x+18/view.k} y={cursor.y-44/view.k} width={label.length*fs2*0.62} height={fs2*1.7} rx={8/view.k} fill="#111827" opacity="0.92"/><text className="dyn-label" x={cursor.x+28/view.k} y={cursor.y-44/view.k+fs2*1.25} fontSize={fs2} fill="#ffffff" fontFamily="Inter,system-ui,sans-serif">{typedDist? typedDist+' mm ⏎' : label}</text></g>; })()}
             {draftPts.length===1 && <circle cx={draftPts[0].x} cy={draftPts[0].y} r={5/view.k+2} fill="#f59e0b"/>}
@@ -360,13 +403,16 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
             <div className="grid2" style={{gap:8}}>
               <div><label>Stroke</label><input type="color" value={sel.stroke.startsWith('#')?sel.stroke:'#111827'} onChange={e=>mutateSel(s=>({...s,stroke:e.target.value}))}/></div>
               <div><label>Weight (mm)</label><select value={sel.strokeWidthMm} onChange={e=>mutateSel(s=>({...s,strokeWidthMm:+e.target.value}))}>{LINE_WEIGHTS.map(w=><option key={w} value={w}>{w}</option>)}</select></div>
-              <div><label>Fill</label><select value={sel.fill} onChange={e=>mutateSel(s=>({...s,fill:e.target.value}))}><option value="none">None</option><option value="#111827">Solid black</option><option value="url(#hatch-brick)">Brick hatch</option><option value="url(#hatch-concrete)">Concrete hatch</option><option value="url(#hatch-earth)">Earth hatch</option><option value="url(#hatch-timber)">Timber hatch</option><option value="url(#hatch-glass)">Glass hatch</option><option value="url(#hatch-stone)">Stone hatch</option><option value="url(#hatch-insulation)">Insulation</option><option value="#fee2e2">Light red fill</option></select></div>
-              <div><label>Opacity ({Math.round((sel.opacity??1)*100)}%)</label><input type="range" min={0.1} max={1} step={0.05} value={sel.opacity??1} onChange={e=>mutateSel(x=>({...x,opacity:+e.target.value}))}/></div>
+              <div><label>Fill</label><select value={sel.fill} onChange={e=>mutateSel(s=>({...s,fill:e.target.value}))}><option value="none">None</option><option value="#111827">Solid black</option><option value="url(#hatch-brick)">Brick hatch</option><option value="url(#hatch-concrete)">Concrete hatch</option><option value="url(#hatch-earth)">Earth hatch</option><option value="url(#hatch-timber)">Timber hatch</option><option value="url(#hatch-glass)">Glass hatch</option><option value="url(#hatch-stone)">Stone hatch</option><option value="url(#hatch-insulation)">Insulation</option><option value="gradient">Gradient fill</option><option value="#fee2e2">Light red fill</option></select></div>
+              {sel.fill==='gradient' && <div className="grid3" style={{gap:8}}><div><label>Gradient from</label><input type="color" value={sel.gradFrom||'#f59e0b'} onChange={e=>mutateSel(x=>({...x,gradFrom:e.target.value}))}/></div><div><label>Gradient to</label><input type="color" value={sel.gradTo||'#0f766e'} onChange={e=>mutateSel(x=>({...x,gradTo:e.target.value}))}/></div><div><label>Angle °</label><input type="number" value={sel.gradAngle??90} onChange={e=>mutateSel(x=>({...x,gradAngle:+e.target.value}))}/></div></div>}
+            <label style={{display:'flex',gap:8,alignItems:'center',marginTop:8}}><input type="checkbox" style={{width:'auto'}} checked={!!sel.shadow} onChange={e=>mutateSel(x=>({...x,shadow:e.target.checked}))}/> Drop shadow</label>
+            <div><label>Opacity ({Math.round((sel.opacity??1)*100)}%)</label><input type="range" min={0.1} max={1} step={0.05} value={sel.opacity??1} onChange={e=>mutateSel(x=>({...x,opacity:+e.target.value}))}/></div>
               <div><label>Pattern</label><select value={Object.entries(DASHES).find(([,v])=>v===sel.dash)?.[0]||'Continuous'} onChange={e=>mutateSel(s=>({...s,dash:DASHES[e.target.value]}))}>{Object.keys(DASHES).map(d=><option key={d}>{d}</option>)}</select>
         {tool==='hatch' && <select aria-label="Hatch pattern for flood pick" value={hatchPat} onChange={e=>setHatchPat(e.target.value)} style={{width:150}} title="Click inside a closed shape to flood-fill it with this pattern">
           {['hatch-brick','hatch-concrete','hatch-earth','hatch-timber','hatch-glass','hatch-stone','hatch-insulation'].map(hp=><option key={hp} value={hp}>{hp.replace('hatch-','')}</option>)}</select>}</div>
             </div>
-            {(sel.kind==='text'||sel.kind==='dimension'||sel.kind==='leader') && <div style={{marginTop:8}}><label>{sel.kind==='dimension'?'Dimension label':'Text'}</label><input value={sel.text||''} onChange={e=>mutateSel(s=>({...s,text:e.target.value}))}/></div>}
+            {(sel.kind==='text'||sel.kind==='dimension'||sel.kind==='leader') && <div style={{marginTop:8}}><label>{sel.kind==='dimension'?'Dimension label':'Text (multi-line supported)'}</label>{sel.kind==='text'? <textarea rows={3} value={sel.text||''} onChange={e=>mutateSel(x=>({...x,text:e.target.value}))}/> : <input value={sel.text||''} onChange={e=>mutateSel(x=>({...x,text:e.target.value}))}/>}</div>}
+            {sel.kind==='text' && <div className="grid3" style={{gap:8,marginTop:8}}><div><label>Line spacing mm</label><input type="number" value={sel.lineHeightMm??''} placeholder="auto" onChange={e=>mutateSel(x=>({...x,lineHeightMm:e.target.value?+e.target.value:undefined}))}/></div><div><label>Box width mm (wrap)</label><input type="number" value={sel.textBoxWmm??''} placeholder="no wrap" onChange={e=>mutateSel(x=>({...x,textBoxWmm:e.target.value?+e.target.value:undefined}))}/></div><div><label>Align</label><select value={sel.textAlign||'left'} onChange={e=>mutateSel(x=>({...x,textAlign:e.target.value as any}))}><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select></div></div>}
             {sel.kind==='text' && <div style={{marginTop:8}}><label>Font size (mm)</label><input type="number" value={sel.fontSizeMm||3.5} onChange={e=>mutateSel(s=>({...s,fontSizeMm:+e.target.value}))}/></div>}
             <div style={{marginTop:8}}><label>True height for Elevation (mm, optional)</label><input type="number" placeholder="e.g. window 1200, wall 3000" value={sel.heightMm??''} onChange={e=>mutateSel(s=>({...s,heightMm: e.target.value? +e.target.value: undefined}))}/><span className="muted small">Used in Orthographic Lab → Elevation. Blank = assumed from layer.</span></div>
             <div style={{marginTop:8}}><label>Sill height (mm from ground, openings)</label><input type="number" placeholder="0" value={sel.sillMm??''} onChange={e=>mutateSel(s2=>({...s2,sillMm:e.target.value?+e.target.value:undefined}))}/></div>
@@ -421,7 +467,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
             <h4>{tr('draw.layers')}</h4>
             <div style={{display:'flex',flexDirection:'column',gap:5}}>
               {project.layers.map((l,idx)=>(
-                <div key={l.id} className="row" style={{fontSize:'.88em'}}>
+                <React.Fragment key={l.id}><div className="row" style={{fontSize:'.88em'}}>
                   <button className="icon-btn small" style={{padding:'2px 7px'}} onClick={()=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,visible:!x.visible}:x)}))} aria-label={`Toggle ${l.name}`}>{l.visible?'👁':'—'}</button>
                   <input type="color" aria-label={`Colour for layer ${l.name}`} value={l.color.startsWith('#')?l.color:'#111827'} onChange={e=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,color:e.target.value}:x)}))} style={{width:28,height:26,padding:1}}/>
                   <select aria-label={`Line weight for layer ${l.name}`} value={l.strokeWidthMm} onChange={e=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,strokeWidthMm:+e.target.value}:x)}))} style={{width:76,padding:'2px'}}>{[0.13,0.18,0.25,0.35,0.5,0.7,1].map(w=><option key={w} value={w}>{w}</option>)}</select>
@@ -431,6 +477,10 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
                   <button className="icon-btn small" style={{padding:'2px 7px'}} onClick={()=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,locked:!x.locked}:x)}))} aria-label={`Lock ${l.name}`}>{l.locked?'🔒':'🔓'}</button>
                   <button className="icon-btn small" style={{padding:'2px 6px'}} onClick={()=>setActiveLayer(l.id)} aria-pressed={activeLayer===l.id} title="Set active">●</button>
                 </div>
+                <div className="row" style={{margin:'2px 0 8px 34px',fontSize:'0.78em'}}>
+                  <span className="muted">Opacity</span><input type="range" aria-label={`Opacity for layer ${l.name}`} min={0.1} max={1} step={0.05} value={l.opacity??1} onChange={e=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,opacity:+e.target.value}:x)}))} style={{width:90,minHeight:28}}/>
+                  <select aria-label={`Blend mode for layer ${l.name}`} value={l.blendMode||'normal'} onChange={e=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,blendMode:e.target.value as any}:x)}))} style={{width:112,minHeight:30}}><option value="normal">Normal</option><option value="multiply">Multiply</option><option value="overlay">Overlay</option><option value="screen">Screen</option><option value="darken">Darken</option></select>
+                </div></React.Fragment>
               ))}
             </div>
             <div className="row" style={{marginTop:10}}>

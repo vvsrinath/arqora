@@ -2,7 +2,8 @@ import type { Shape } from '../model/types';
 import { bbox } from './utils';
 export function shapeToSvg(s:Shape, mmToPx=1): string {
   const sw=s.strokeWidthMm*mmToPx;
-  const common=`fill="${s.fill==='none'?'none':s.fill}" fill-opacity="${s.fillOpacity}" stroke="${s.stroke}" stroke-width="${sw.toFixed(2)}" stroke-dasharray="${s.dash}" opacity="${s.opacity}"`;
+  const fillVal = s.fill==='gradient'? `url(#grad-${s.id})` : s.fill;
+  const common=`fill="${fillVal==='none'?'none':fillVal}" fill-opacity="${s.fillOpacity}" stroke="${s.stroke}" stroke-width="${sw.toFixed(2)}" stroke-dasharray="${s.dash}" opacity="${s.opacity}"${s.shadow?' filter="url(#arqora-shadow)"':''}`;
   const pts=s.points;
   if(!pts.length) return '';
   switch(s.kind){
@@ -22,7 +23,15 @@ export function shapeToSvg(s:Shape, mmToPx=1): string {
       const large = Math.abs(((Math.atan2(a2.y-c.y,a2.x-c.x)-Math.atan2(a1.y-c.y,a1.x-c.x)+Math.PI*2)%(Math.PI*2)))>Math.PI?1:0;
       return `<path d="M ${a1.x} ${a1.y} A ${r} ${r} 0 ${large} 1 ${a2.x} ${a2.y}" ${common}/>`;
     }
-    case 'text': return `<text x="${pts[0].x}" y="${pts[0].y}" font-size="${(s.fontSizeMm||3.5)}" fill="${s.stroke}" font-family="Inter, system-ui, sans-serif">${escapeXml(s.text||'Text')}</text>`;
+    case 'text': {
+      const fs=s.fontSizeMm||3.5; const lh=s.lineHeightMm||fs*1.35;
+      const maxChars=s.textBoxWmm? Math.max(4, Math.floor(s.textBoxWmm/(fs*0.58))) : 10000;
+      const lines=wrapText(s.text||'Text', maxChars);
+      const anchor=s.textAlign==='center'?'middle': s.textAlign==='right'?'end':'start';
+      const tx=s.textAlign==='center'&&s.textBoxWmm? pts[0].x+s.textBoxWmm/2 : s.textAlign==='right'&&s.textBoxWmm? pts[0].x+s.textBoxWmm : pts[0].x;
+      const tspans=lines.map((ln,i)=>`<tspan x="${tx}" dy="${i===0?0:lh}">${escapeXml(ln||' ')}</tspan>`).join('');
+      return `<text x="${tx}" y="${pts[0].y}" text-anchor="${anchor}" font-size="${fs}" fill="${s.stroke}" font-family="Inter, system-ui, sans-serif">${tspans}</text>`;
+    }
     case 'dimension': {
       const a=pts[0],b=pts[1]; if(!b) return '';
       const len=Math.hypot(b.x-a.x,b.y-a.y); const label=s.text||`${len.toFixed(0)}`;
@@ -47,7 +56,7 @@ export function shapeToSvg(s:Shape, mmToPx=1): string {
 export function escapeXml(s:string){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 export function shapesToSvg(shapes:Shape[], w:number,h:number, title='ARQORA Drawing'): string {
   const body=shapes.map(s=>shapeToSvg(s)).join('\n');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}mm" height="${h}mm"><title>${escapeXml(title)}</title><defs>${hatchDefs()}</defs>${body}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}mm" height="${h}mm"><title>${escapeXml(title)}</title><defs>${hatchDefs()}${shapes.map(s=>gradientDef(s)).join('')}${shapes.some(s=>s.shadow)?shadowFilterDef():''}</defs>${body}</svg>`;
 }
 export function hatchDefs(): string {
   const p=(id:string,path:string,color='#374151',gap=4)=>`<pattern id="${id}" width="${gap}" height="${gap}" patternUnits="userSpaceOnUse"><path d="${path}" stroke="${color}" stroke-width="0.35"/></pattern>`;
@@ -73,4 +82,29 @@ export function parseSvg(text:string): {paths:{points:{x:number;y:number}[]}[] }
   const rePath=/<path[^>]*d="([^"]+)"/gi;
   while((m=rePath.exec(clean))){ const pts:{x:number;y:number}[]=[]; const tokens=m[1].match(/-?\d+\.?\d*(?:e-?\d+)?/gi)||[]; for(let i=0;i<tokens.length-1;i+=2){ const x=parseFloat(tokens[i]),y=parseFloat(tokens[i+1]); if(isFinite(x)&&isFinite(y)) pts.push({x,y}); } if(pts.length>=2) paths.push({points:pts}); }
   return {paths};
+}
+
+/** Wrap text into lines of at most maxChars (word-aware, explicit \n respected). */
+export function wrapText(text: string, maxChars: number): string[] {
+  const out: string[] = [];
+  for (const para of (text || '').split('\n')) {
+    const words = para.split(/\s+/).filter(Boolean);
+    if (!words.length) { out.push(''); continue; }
+    let line = words[0];
+    for (let i = 1; i < words.length; i++) {
+      if ((line + ' ' + words[i]).length <= maxChars) line += ' ' + words[i];
+      else { out.push(line); line = words[i]; }
+    }
+    out.push(line);
+  }
+  return out.length ? out : [''];
+}
+export function gradientDef(s: Shape): string {
+  if (s.fill !== 'gradient') return '';
+  const ang = (s.gradAngle ?? 90) * Math.PI / 180;
+  const x1 = 50 - Math.cos(ang) * 50, y1 = 50 - Math.sin(ang) * 50, x2 = 50 + Math.cos(ang) * 50, y2 = 50 + Math.sin(ang) * 50;
+  return `<linearGradient id="grad-${s.id}" x1="${x1}%" y1="${y1}%" x2="${x2}%" y2="${y2}%"><stop offset="0" stop-color="${s.gradFrom || '#f59e0b'}"/><stop offset="1" stop-color="${s.gradTo || '#0f766e'}"/></linearGradient>`;
+}
+export function shadowFilterDef(): string {
+  return `<filter id="arqora-shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="1.5" dy="2.5" stdDeviation="2" flood-color="#1C1B17" flood-opacity="0.28"/></filter>`;
 }

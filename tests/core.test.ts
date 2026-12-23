@@ -393,3 +393,21 @@ describe('export formats (.arch + PDF + PNG)',()=>{
     expect(html).toContain('page-break-after'); expect(html).toContain(p.name);
   });
 });
+
+import { wrapText, gradientDef } from '../src/core/geometry/svg';
+import { snapToGuides } from '../src/studios/sheets/SheetsStudio';
+describe('adobe-grade helpers (wrap/gradient/guides)',()=>{
+  it('wraps words respecting box width',()=>{
+    const lines=wrapText('one two three four five', 7);
+    expect(lines.every(l=>l.length<=7)).toBe(true); expect(lines.join(' ')).toContain('five');
+    expect(wrapText('a\nb',10)).toEqual(['a','b']);
+  });
+  it('gradient def only for gradient fills',()=>{
+    expect(gradientDef(mk2({kind:'rect',fill:'gradient',gradFrom:'#111111',gradTo:'#ffffff'}) as any)).toContain('linearGradient');
+    expect(gradientDef(mk2({kind:'rect',fill:'#fff'}) as any)).toBe('');
+  });
+  it('snapToGuides snaps within tolerance only',()=>{
+    expect(snapToGuides(103,[100,200],6)).toEqual({value:100,guide:100});
+    expect(snapToGuides(150,[100,200],6)).toEqual({value:150});
+  });
+});

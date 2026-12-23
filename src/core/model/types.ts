@@ -14,10 +14,20 @@ export interface Shape {
   sillMm?: number; // height from ground to bottom of opening (windows/doors in elevation)
   dimStyle?: 'arrow' | 'tick';
   cornerRadiusMm?: number; // rounded corners for rect shapes
+  textAlign?: 'left'|'center'|'right';
+  lineHeightMm?: number;
+  textBoxWmm?: number;
+  gradFrom?: string; gradTo?: string; gradAngle?: number;
+  shadow?: boolean;
 }
-export interface Layer { id: string; name: string; visible: boolean; locked: boolean; color: string; strokeWidthMm: number; }
+export interface Layer { id: string; name: string; visible: boolean; locked: boolean; color: string; strokeWidthMm: number; opacity?: number; blendMode?: 'normal'|'multiply'|'overlay'|'screen'|'darken'; }
 export interface SheetPage { id: string; name: string; size: 'A4'|'A3'|'A2'|'A1'|'A0'|'CUSTOM'; orientation: 'portrait'|'landscape'; widthMm: number; heightMm: number; marginMm: number; shapeIds: string[]; imageIds: string[]; }
-export interface PlacedImage { id: string; name: string; dataUrl: string; xMm: number; yMm: number; wMm: number; hMm: number; pageId: string; opacity: number; }
+export interface PlacedImage { id: string; name: string; dataUrl: string; xMm: number; yMm: number; wMm: number; hMm: number; pageId: string; opacity: number;
+  crop?: { l: number; t: number; r: number; b: number }; // fractions 0..0.9
+  frameShape?: 'rect'|'circle'|'arch';
+  knockoutWhite?: boolean; processedDataUrl?: string;
+  blendMode?: 'normal'|'multiply'|'overlay';
+}
 export interface OrthoBox { id: string; name: string; x: number; y: number; z: number; w: number; d: number; h: number; } // mm, z up
 export interface ReviewNote { id: string; pageId: string; xMm: number; yMm: number; text: string; stamp?: string; author: string; createdAt: string; status: 'open'|'approved'|'revision'; }
 export interface Institution {
