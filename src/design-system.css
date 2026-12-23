@@ -309,3 +309,23 @@ input:focus,select:focus,textarea:focus{ border-color:var(--accent); box-shadow:
 .mobile-context-pill{ display:none; }
 .mobile-scale-badge{ display:none; }
 .loupe{ position:fixed; z-index:120; width:132px; height:132px; border-radius:50%; border:3px solid var(--accent); box-shadow:0 10px 30px rgba(0,0,0,0.30); overflow:hidden; pointer-events:none; background:#fff; transform:translate(-50%,-118%); }
+
+/* ===== Progressive disclosure + hierarchy (v3.1) ===== */
+.btn{ background:var(--surface); color:var(--text); border:1px solid var(--border); }
+.btn:hover{ background:var(--surface2); }
+.btn-primary-cta{ background:var(--text)!important; color:var(--bg)!important; border-color:var(--text)!important; }
+.btn-primary-cta:hover{ background:var(--accent)!important; border-color:var(--accent)!important; color:#fff!important; }
+.toolbar,.primary-strip,.mobile-context-pill{ box-shadow:0 4px 16px rgba(0,0,0,0.08); }
+.primary-strip{ display:flex; gap:8px; align-items:center; background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:10px 12px; margin-bottom:10px; overflow-x:auto; scrollbar-width:none; }
+.primary-strip::-webkit-scrollbar{ display:none; }
+.primary-strip .icon-btn{ min-height:48px; white-space:nowrap; }
+.canvas-wrap{ background:#F7F6F2; }
+[data-theme="dark"] .canvas-wrap{ background:#121316; }
+.canvas-wrap svg,.print-area{ touch-action:none; }
+button{ transition:transform 100ms ease, background-color 150ms ease, color 150ms ease; }
+button:active{ transform:scale(0.95); }
+.more-sheet{ animation:moreIn .18s ease-out; }
+@keyframes moreIn{ from{ opacity:0; transform:translateY(-6px);} to{ opacity:1; transform:none;} }
+@media (max-width:900px){
+  .vec-inspector{ position:fixed!important; left:0; right:0; bottom:0; top:auto!important; max-height:64dvh; overflow-y:auto; z-index:95; background:var(--surface); border-top:1px solid var(--border); border-radius:18px 18px 0 0; padding:12px 14px calc(12px + env(safe-area-inset-bottom)); box-shadow:0 -12px 40px rgba(0,0,0,0.18); }
+}

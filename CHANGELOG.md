@@ -213,3 +213,12 @@
 - Sheets: gray-desk true sheet preview with drop shadow + red margin hairlines & cyan centre guides (non-printing).
 - Draw empty state: drafting illustration with Scan Hand Sketch / Start Blank Plan (1:100) / Open Sample Jury Sheet cards.
 - Tests: 90 pass.
+
+## 3.1.0 — Progressive disclosure: 5-button primary strip, drawers, hierarchy, breadcrumb header
+- Draw decluttered: primary strip shows only Select / Line / Rectangle / Pencil / More tools / Properties. All other tools, layer/weight/scale/snap/numeric controls live in the More drawer; Snap/Properties/Layers/Outliner live in a collapsible inspector (auto-opens on selection, ✕ to close, bottom-sheet on mobile).
+- Contextual properties bar appears only with a selection (already present) — object properties are fully hidden when nothing is selected.
+- Direct manipulation first: double-tap/double-click a text shape in Draw to edit it (inspector opens, textarea focuses); numbers are fine-tuning inside the inspector, never the primary move/resize path (drag, handles, pinch already shipped).
+- Visual hierarchy (3-level rule): warm paper canvas (#F7F6F2 / night #121316), white floating toolbars with soft shadow + 12–16px padding, and exactly one solid primary action per screen (Export ▾, Sheets Export PDF, Trace Generate, Landing Open) — every other button is ghost/outline.
+- Touch: touch-action:none on drafting surfaces (canvas + sheet preview), button press feedback scale(0.95) at 100ms.
+- Persistent minimal header: [Project Name] › [Studio] + Saved ✓ autosave chip (monospace); mobile bottom bar remains the 5-tab studio switcher with 1-word labels.
+- Tests: 90 pass.

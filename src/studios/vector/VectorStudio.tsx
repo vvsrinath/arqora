@@ -57,6 +57,10 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   const [angleLock,setAngleLock]=useState<'off'|'hv'|'45'>('off');
   const [typedDist,setTypedDist]=useState('');
   const [marquee,setMarquee]=useState<{x1:number;y1:number;x2:number;y2:number}|null>(null);
+  const [moreOpen,setMoreOpen]=useState(false);
+  const [inspectorOpen,setInspectorOpen]=useState(false);
+  const prevSelCount=useRef(0);
+  useEffect(()=>{ if(selIds.length>0&&prevSelCount.current===0) setInspectorOpen(true); prevSelCount.current=selIds.length; },[selIds.length]);
   const [loupe,setLoupe]=useState<{cx:number;cy:number;wx:number;wy:number}|null>(null);
   const [joinFirst,setJoinFirst]=useState<{id:string;end:'start'|'end'}|null>(null);
   const [fillColor,setFillColor]=useState('#fee2e2');
@@ -214,7 +218,8 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
     setDraftPts(prev=> drag?.mode==='freehand'? []:prev);
   };
   const fitView=()=>{ const pts=project.shapes.flatMap(sh=>sh.points); if(pts.length<2) return; const b=bbox(pts); const w=Math.max(200,b.x2-b.x1), h=Math.max(200,b.y2-b.y1); const k=Math.max(0.02,Math.min(2.5,Math.min(1500/w,920/h))); setView({x:b.x1-w*0.06,y:b.y1-h*0.06,k}); };
-  const onDouble=()=>{ if(!draftPts.length&&(tool==='select'||tool==='pan')){ fitView(); return; }
+  const onDouble=()=>{ if(!draftPts.length&&tool==='select'){ for(let i=project.shapes.length-1;i>=0;i--){ const sh=project.shapes[i]; if(sh.kind==='text'&&hitTest(sh,cursor,20/view.k)){ setSelId(sh.id); setInspectorOpen(true); setTimeout(()=>{ document.getElementById('draw-text-edit')?.focus(); },60); notify('Editing text — type in the Properties panel.'); return; } } }
+    if(!draftPts.length&&(tool==='select'||tool==='pan')){ fitView(); return; }
     if(tool==='node'&&sel){ const idx=sel.points.findIndex(q=>dist(q,cursor)<16/Math.max(0.2,view.k)); if(idx>=0&&sel.points.length>2){ mutateSel(x=>({...x,points:x.points.filter((_,i)=>i!==idx)})); notify('Node deleted. Undo to restore.'); return; } }
     if(['polyline','polygon','bezier','leader','hatch'].includes(tool)&&draftPts.length>=2){ const base={layerId:activeLayer,stroke,strokeWidthMm:weight,fill: tool==='hatch'?`url(#${hatchPat})`:(tool==='polygon'?fill:'none'),dash:DASHES[dashName]||''}; const kind= tool==='polygon'?'polygon': tool==='hatch'?'hatch': tool==='leader'?'leader':'polyline'; if(tool==='bezier'){ commitShape(makeShape({...base,kind:'path',name:'Bezier path',points:draftPts})); } else commitShape(makeShape({...base,kind:kind as any,name:kind,points:draftPts,text: tool==='leader'?'Note':undefined})); setDraftPts([]); } };
   const onWheel=(e:React.WheelEvent)=>{ const f=e.deltaY<0?1.12:0.89; setView(v=>({x:v.x* f,y:v.y*f,k:Math.max(0.05,Math.min(8,v.k*f))})); };
@@ -287,7 +292,14 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
 
   return (
     <div tabIndex={0} onKeyDown={onKey} aria-label="Vector studio canvas">
-      <div className="toolbar draw-toolbar no-print" role="toolbar" aria-label="Drawing tools">
+      <div className="primary-strip no-print" role="toolbar" aria-label="Primary tools">
+        {([['select','↖ Select'],['line','╱ Line'],['rect','▭ Rectangle'],['pencil','✏️ Pencil']] as [Tool,string][]).map(([tid,lab])=>(
+          <button key={tid} className={`icon-btn ${tool===tid?'active':''}`} style={{minHeight:52}} onClick={()=>{ setTool(tid); setDraftPts([]); try{ navigator.vibrate?.(8); }catch{} }} aria-pressed={tool===tid}>{lab}</button>))}
+        <button className="icon-btn" style={{minHeight:52}} onClick={()=>setMoreOpen(v=>!v)} aria-expanded={moreOpen} aria-haspopup="true" title="All tools, layers, snap and canvas settings">⋯ More tools</button>
+        <span className="spacer"/>
+        <button className={`icon-btn ${inspectorOpen?'active':''}`} style={{minHeight:52}} onClick={()=>setInspectorOpen(v=>!v)} aria-pressed={inspectorOpen} title="Properties panel (appears when you select something)">☰ Properties</button>
+      </div>
+      {moreOpen && <div className="toolbar draw-toolbar more-sheet no-print" role="toolbar" aria-label="All drawing tools">
         {TOOLS.filter(t=> mode==='advanced' || ['select','line','rect','circle','ellipse','pencil','eraser','fill','join','text','measure'].includes(t.id) || mode!=='beginner').map((t,ti,arr)=>{ const grp=TOOL_GROUP[t.id]||''; const prevGrp=ti>0? (TOOL_GROUP[arr[ti-1].id]||''):''; return (<>{grp!==prevGrp && <span className="tool-group-label" aria-hidden>{grp}</span>}
           <span key={t.id} style={{display:'inline-flex',gap:2}}><button className={`icon-btn ${tool===t.id?'active':''}`} title={`${t.label} — ${t.hint}`} aria-pressed={tool===t.id} onClick={()=>{ setTool(t.id); setDraftPts([]); try{ navigator.vibrate?.(8); }catch{} }}>{t.icon} {tr('tool.'+t.id)}</button><button className="icon-btn" style={{padding:'7px 8px'}} aria-label={`Favourite ${t.label}`} aria-pressed={favTools.includes(t.id)} title={favTools.includes(t.id)?'Remove from favourites':'Add to favourites ★'} onClick={()=>toggleFav(t.id)}>{favTools.includes(t.id)?'★':'☆'}</button></span></>); })}
         <span className="spacer"/>
@@ -313,7 +325,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
         <select aria-label="Line pattern" value={dashName} onChange={e=>setDashName(e.target.value)} style={{width:120}}>{Object.keys(DASHES).map(d=><option key={d}>{d}</option>)}</select>
         {tool==='hatch' && <select aria-label="Hatch pattern for flood pick" value={hatchPat} onChange={e=>setHatchPat(e.target.value)} style={{width:150}} title="Click inside a closed shape to flood-fill it with this pattern">
           {['hatch-brick','hatch-concrete','hatch-earth','hatch-timber','hatch-glass','hatch-stone','hatch-insulation'].map(hp=><option key={hp} value={hp}>{hp.replace('hatch-','')}</option>)}</select>}
-      </div>
+      </div>}
 {favTools.length>0 && <div className="row wrap no-print" style={{marginBottom:8}} aria-label="Favourite tools"><strong className="muted small">★ Favourites:</strong>{favTools.map(fid=>{ const ft=TOOLS.find(x=>x.id===fid); if(!ft) return null; return <button key={fid} className={`btn small ${tool===fid?'':'secondary'}`} onClick={()=>setTool(ft.id)}>{ft.icon} {tr('tool.'+ft.id)}</button>; })}</div>}
 {sel && <div className="toolbar no-print" style={{marginBottom:10,padding:'8px 12px'}} role="region" aria-label="Selection properties">
         <span className="muted small" style={{fontWeight:700}}>Selected: {sel.name}</span>
@@ -331,7 +343,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
         <button className="btn secondary" style={{minHeight:56}} onClick={onOpenTrace}>📷 Trace a photo</button>
       </div>
       {project.shapes.length<3 && <div style={{marginTop:10}}><strong>New here?</strong> <span className="muted">Start easy:</span> <button className="btn small" style={{marginLeft:8}} onClick={()=>{ const cx=view.x+(1600/view.k)/2, cy=view.y+(1000/view.k)/2; commitShape(makeShape({kind:'rect',layerId:'walls',name:'My first room',points:[{x:cx-1500,y:cy-1000},{x:cx+1500,y:cy+1000}],strokeWidthMm:0.5})); notify('Room rectangle added — click it and drag to move, or press Delete to remove.'); }}>Draw a room for me</button> <button className="btn small secondary" onClick={onOpenTrace}>Or trace a photo →</button> <span className="muted small">Tip: type a number while drawing, then Enter, to place a point at an exact distance.</span></div>}</div>}
-      <div style={{display:'grid',gridTemplateColumns:'1fr 300px',gap:14}} className="vec-grid">
+      <div style={{display:'grid',gridTemplateColumns: inspectorOpen? '1fr 300px':'1fr',gap:14}} className="vec-grid">
         <div className="canvas-wrap">
           <svg ref={svgRef} viewBox={`${view.x} ${view.y} ${vbW} ${vbH}`} width="100%" height={560} style={{background:'var(--surface)',cursor: tool==='pan'?'grab':'crosshair',height:'min(560px,58dvh)'}}
             onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={e=>{ pointersRef.current.delete(e.pointerId); if(pointersRef.current.size<2) pinchRef.current=null; if(longPressRef.current) clearTimeout(longPressRef.current); }} onDoubleClick={onDouble} onWheel={onWheel} onContextMenu={e=>{ e.preventDefault(); const w=toWorld(e); for(let i=project.shapes.length-1;i>=0;i--){ if(hitTest(project.shapes[i],w,10/view.k)){ setSelId(project.shapes[i].id); const r=svgRef.current?.getBoundingClientRect(); setCtxMenu({x:e.clientX-(r?.left||0),y:e.clientY-(r?.top||0),id:project.shapes[i].id}); return; } } setCtxMenu(null); }} role="img" aria-label="Drawing canvas">
@@ -411,7 +423,8 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
           </div>
         </div>
 
-        <div style={{display:'flex',flexDirection:'column',gap:12}}>
+        {inspectorOpen && <div className="vec-inspector" style={{display:'flex',flexDirection:'column',gap:12}}>
+          <div className="row"><strong className="small">Properties</strong><span className="spacer"/><button className="icon-btn small" onClick={()=>setInspectorOpen(false)} aria-label="Close properties">✕</button></div>
           <div className="panel">
             <h4>{tr('draw.snapping')}</h4>
             {(['endpoint','midpoint','center','intersection','perpendicular','tangent'] as const).map(k=>(
@@ -435,7 +448,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
         {tool==='hatch' && <select aria-label="Hatch pattern for flood pick" value={hatchPat} onChange={e=>setHatchPat(e.target.value)} style={{width:150}} title="Click inside a closed shape to flood-fill it with this pattern">
           {['hatch-brick','hatch-concrete','hatch-earth','hatch-timber','hatch-glass','hatch-stone','hatch-insulation'].map(hp=><option key={hp} value={hp}>{hp.replace('hatch-','')}</option>)}</select>}</div>
             </div>
-            {(sel.kind==='text'||sel.kind==='dimension'||sel.kind==='leader') && <div style={{marginTop:8}}><label>{sel.kind==='dimension'?'Dimension label':'Text (multi-line supported)'}</label>{sel.kind==='text'? <textarea rows={3} value={sel.text||''} onChange={e=>mutateSel(x=>({...x,text:e.target.value}))}/> : <input value={sel.text||''} onChange={e=>mutateSel(x=>({...x,text:e.target.value}))}/>}</div>}
+            {(sel.kind==='text'||sel.kind==='dimension'||sel.kind==='leader') && <div style={{marginTop:8}}><label>{sel.kind==='dimension'?'Dimension label':'Text (multi-line supported)'}</label>{sel.kind==='text'? <textarea id="draw-text-edit" rows={3} value={sel.text||''} onChange={e=>mutateSel(x=>({...x,text:e.target.value}))}/> : <input value={sel.text||''} onChange={e=>mutateSel(x=>({...x,text:e.target.value}))}/>}</div>}
             {sel.kind==='text' && <div className="grid3" style={{gap:8,marginTop:8}}><div><label>Line spacing mm</label><input type="number" value={sel.lineHeightMm??''} placeholder="auto" onChange={e=>mutateSel(x=>({...x,lineHeightMm:e.target.value?+e.target.value:undefined}))}/></div><div><label>Box width mm (wrap)</label><input type="number" value={sel.textBoxWmm??''} placeholder="no wrap" onChange={e=>mutateSel(x=>({...x,textBoxWmm:e.target.value?+e.target.value:undefined}))}/></div><div><label>Align</label><select value={sel.textAlign||'left'} onChange={e=>mutateSel(x=>({...x,textAlign:e.target.value as any}))}><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select></div></div>}
             {sel.kind==='text' && <div style={{marginTop:8}}><label>Font size (mm)</label><input type="number" value={sel.fontSizeMm||3.5} onChange={e=>mutateSel(s=>({...s,fontSizeMm:+e.target.value}))}/></div>}
             <div style={{marginTop:8}}><label>True height for Elevation (mm, optional)</label><input type="number" placeholder="e.g. window 1200, wall 3000" value={sel.heightMm??''} onChange={e=>mutateSel(s=>({...s,heightMm: e.target.value? +e.target.value: undefined}))}/><span className="muted small">Used in Orthographic Lab → Elevation. Blank = assumed from layer.</span></div>
@@ -535,7 +548,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
             </div>
             <p className="muted small">Import strips scripts and event handlers. Supported: line, polyline, polygon, path points.</p>
           </div>
-        </div>
+        </div>}
       </div>
       <style>{`@media(max-width:900px){.vec-grid{grid-template-columns:1fr!important}}`}</style>
     </div>

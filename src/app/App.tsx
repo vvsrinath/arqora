@@ -198,12 +198,12 @@ export default function App(){
 
     <main id="main-content" className={`main ${fullBleed?'full':''}`} style={fullBleed?{padding:'12px 12px calc(84px + env(safe-area-inset-bottom))'}:undefined}>
       <div className="row wrap no-print app-header" style={{marginBottom:12}}>
-        <strong style={{fontSize:'1.05rem'}} >{tt('nav.'+view)}</strong>
+        <strong style={{fontSize:'1.05rem',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',maxWidth:340}}>{project? `${project.name} › `:''}{tt('nav.'+view)}</strong>{project && <span className="chip mono" title="Autosave status on this device">{saveState==='saved'?'Saved ✓':saveState==='saving'?'Saving…':'Save error'}</span>}
         <span className="chip">{friendlyTitleForMode(mode)} mode</span>
         {project && <span className="chip mono mobile-scale-badge" title="Drawing scale">{project.scale}</span>}
         <span className={`chip ${online?'':'err'}`} title={online?'You are online — ARQORA still works fully offline':'Offline — everything still works, saved on this device'}>{online?'● Online':'● Offline ready'}</span>
         <span className="spacer"/>
-        {project && <><button className="btn small secondary" onClick={undo}>↩ {tt('common.undo')}</button><button className="btn small secondary" onClick={redo}>↪ {tt('common.redo')}</button><button className="btn small secondary" onClick={()=>project&&persist(project).then(()=>notify('Saved ✓'))} >{tt('common.save')}</button><span style={{position:'relative',display:'inline-block'}}><button className="btn small" onClick={()=>setExportOpen(v=>!v)} aria-haspopup="menu" aria-expanded={exportOpen}>Export ▾</button>
+        {project && <><button className="btn small secondary" onClick={undo}>↩ {tt('common.undo')}</button><button className="btn small secondary" onClick={redo}>↪ {tt('common.redo')}</button><button className="btn small secondary" onClick={()=>project&&persist(project).then(()=>notify('Saved ✓'))} >{tt('common.save')}</button><span style={{position:'relative',display:'inline-block'}}><button className="btn small btn-primary-cta" onClick={()=>setExportOpen(v=>!v)} aria-haspopup="menu" aria-expanded={exportOpen}>Export ▾</button>
         {exportOpen && <span role="menu" style={{position:'absolute',right:0,top:'calc(100% + 6px)',zIndex:80,background:'var(--surface)',border:'1px solid var(--border)',borderRadius:12,padding:8,display:'flex',flexDirection:'column',gap:6,minWidth:230,boxShadow:'0 16px 40px rgba(0,0,0,0.16)'}} onMouseLeave={()=>setExportOpen(false)}>
           <button className="btn small secondary" onClick={()=>{ exportCurrent(); setExportOpen(false); }}>⬇ .arch project file</button>
           <button className="btn small secondary" onClick={exportCurrentPdf}>⬇ PDF (print sheet, vectors)</button>
@@ -282,7 +282,7 @@ function Landing({onEnter,onDemo,onSampleSheet,onInstall,canInstall,installed,pl
         <nav aria-label="Landing" style={{display:'flex',gap:18}} className="row wrap landing-links">
           <a href="#features">Features</a><a href="#how">How it works</a><a href="#install">Install</a><a href="#about">About</a><a href="#faq">FAQ</a>
         </nav>
-        <button className="btn" onClick={onEnter}>Open ARQORA →</button>
+        <button className="btn btn-primary-cta" onClick={onEnter}>Open ARQORA →</button>
       </div>
     </header>
     <main style={{maxWidth:1120,margin:'0 auto',padding:'56px 20px 80px'}}>
@@ -290,7 +290,7 @@ function Landing({onEnter,onDemo,onSampleSheet,onInstall,canInstall,installed,pl
       <h1 style={{fontSize:'clamp(36px,6vw,62px)',lineHeight:1.06,margin:'10px 0 16px'}}>From Hand Sketch to <span className="serif-accent">Print-Ready Architectural Sheets</span> — Free &amp; Offline.</h1>
       <p style={{fontSize:19,color:'#525252',maxWidth:780,lineHeight:1.6,margin:0}}>Clean up studio sketch photos, check orthographic views, calculate FSI/stairs, and lay out A1–A4 jury sheets right in your browser. Zero installs, zero subscriptions, works on any 2 GB phone.</p>
       <div className="row wrap" style={{marginTop:26}}>
-        <button className="btn" style={{minHeight:58,padding:'14px 30px',fontSize:17}} onClick={onEnter}>Open Studio (No Sign-Up) →</button>
+        <button className="btn btn-primary-cta" style={{minHeight:58,padding:'14px 30px',fontSize:17}} onClick={onEnter}>Open Studio (No Sign-Up) →</button>
         <button className="btn secondary" style={{minHeight:58,padding:'14px 24px',fontSize:16}} onClick={onSampleSheet||onDemo}>Try Sample A1 Sheet</button>
         {!installed && <button className="btn secondary" style={{minHeight:58,padding:'14px 24px',fontSize:16}} onClick={onInstall}>Install ARQORA</button>}
         {installed && <span className="chip ok" style={{fontSize:13,padding:'10px 14px'}}>✓ Installed on this device</span>}
@@ -457,7 +457,7 @@ function Landing({onEnter,onDemo,onSampleSheet,onInstall,canInstall,installed,pl
       <div style={{marginTop:64,textAlign:'center'}}>
         <h2 style={{fontSize:34}}>Start with one drawing.</h2>
         <p className="muted">No setup. No account. Your first sheet in minutes.</p>
-        <button className="btn" style={{minHeight:58,padding:'16px 34px',fontSize:18,marginTop:10}} onClick={onEnter}>Open ARQORA →</button>
+        <button className="btn btn-primary-cta" style={{minHeight:58,padding:'16px 34px',fontSize:18,marginTop:10}} onClick={onEnter}>Open ARQORA →</button>
       </div>
     </main>
     <footer style={{borderTop:'1px solid #ECE6DA',padding:'38px 20px 30px',background:'#FFFFFF'}}>
