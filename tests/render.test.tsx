@@ -12,7 +12,7 @@ describe('render smoke (no white-screen)', () => {
   it('App shell renders brand + nav', () => {
     const html = renderToString(<App />);
     expect(html).toContain('ARQORA');
-    expect(html).toContain('Learn');
+    expect(html).toContain('Open Studio');
   });
   it('Learn renders lessons in English and Tamil toggle present', () => {
     const html = renderToString(<LearnStudio project={null} visited={{}} go={noop} />);
@@ -54,10 +54,14 @@ describe('landing page (separate first screen)',()=>{
   it('landing explains tool + install + CTA, app shell behind it',()=>{
     localStorage.removeItem('arqora:entered');
     const html=renderToString(<App/>);
-    expect(html).toContain('From hand sketch');
+    expect(html).toContain('From Hand Sketch to');
+    expect(html).toContain('Print-Ready Architectural Sheets');
+    expect(html).toContain('Open Studio (No Sign-Up)');
+    expect(html).toContain('Try Sample A1 Sheet');
+    expect(html).toContain('NIGHT-BEFORE-CRIT');
     expect(html).toContain('Install ARQORA');
     expect(html).toContain('Android');
-    expect(html).toContain('Open ARQORA app');
+    expect(html).toContain('Open Studio (No Sign-Up)');
   });
   it('entered users skip landing to app Home',()=>{
     localStorage.setItem('arqora:entered','1');

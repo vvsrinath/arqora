@@ -179,7 +179,7 @@ export default function App(){
   };
 
   const fullBleed = ['draw','sheets'].includes(view);
-  if(view==='landing') return <LangProvider initial={uiLang} onChange={(l)=>{ setUiLang(l); persistLang(l); }}><Landing onEnter={enterApp} onDemo={async()=>{ enterApp(); await createDemo(); }} onInstall={doInstall} canInstall={!!installEvt} installed={installed} platform={platform}/></LangProvider>;
+  if(view==='landing') return <LangProvider initial={uiLang} onChange={(l)=>{ setUiLang(l); persistLang(l); }}><Landing onEnter={enterApp} onDemo={async()=>{ enterApp(); await createDemo(); }} onSampleSheet={async()=>{ enterApp(); await createDemo(); setView('sheets'); }} onInstall={doInstall} canInstall={!!installEvt} installed={installed} platform={platform}/></LangProvider>;
   return <LangProvider key={uiLang} initial={uiLang} onChange={(l)=>{ setUiLang(l); persistLang(l); }}><div className="shell">
     <a className="skip-link" href="#main-content">Skip to main content</a><aside className="sidebar no-print" aria-label="Primary">
       <div className="brand">ARQORA<small>From Hand Sketch to Architectural Reality</small></div>
@@ -259,7 +259,8 @@ export default function App(){
   </div></LangProvider>;
 }
 
-function Landing({onEnter,onDemo,onInstall,canInstall,installed,platform}:{onEnter:()=>void;onDemo:()=>void;onInstall:()=>void;canInstall:boolean;installed:boolean;platform:string}){
+function Landing({onEnter,onDemo,onSampleSheet,onInstall,canInstall,installed,platform}:{onEnter:()=>void;onDemo:()=>void;onSampleSheet?:()=>void;onInstall:()=>void;canInstall:boolean;installed:boolean;platform:string}){
+  const [ba,setBa]=useState(55); const [baDrag,setBaDrag]=useState(false);
   const feats:[View,string,string][]=[
     ['trace','Trace','Photograph a hand drawing → straighten → clean → editable vector lines.'],
     ['draw','Draw','Precise architectural vector studio: layers, snapping, dimensions, hatches.'],
@@ -282,46 +283,132 @@ function Landing({onEnter,onDemo,onInstall,canInstall,installed,platform}:{onEnt
       </div>
     </header>
     <main style={{maxWidth:1120,margin:'0 auto',padding:'56px 20px 80px'}}>
-      <p className="muted" style={{letterSpacing:'0.18em',fontWeight:700,fontSize:12}}>ARCHITECTURE DESIGN · DRAFTING · PRESENTATION</p>
-      <h1 style={{fontSize:'clamp(38px,6.4vw,68px)',lineHeight:1.04,margin:'10px 0 16px'}}>From hand sketch<br/>to <span className="serif-accent">architectural reality.</span></h1>
-      <p style={{fontSize:19,color:'#525252',maxWidth:760,lineHeight:1.6,margin:0}}>Photograph a hand-drawn plan and turn it into editable vectors. Draw precisely at 1:50. Check orthographic views. Present to a jury. Print a verified sheet. All on your phone — offline, free, no account.</p>
+      <p className="muted" style={{letterSpacing:'0.18em',fontWeight:700,fontSize:12}}>FOR ARCHITECTURE STUDENTS · FREE FOREVER · NO SIGN-UP</p>
+      <h1 style={{fontSize:'clamp(36px,6vw,62px)',lineHeight:1.06,margin:'10px 0 16px'}}>From Hand Sketch to <span className="serif-accent">Print-Ready Architectural Sheets</span> — Free &amp; Offline.</h1>
+      <p style={{fontSize:19,color:'#525252',maxWidth:780,lineHeight:1.6,margin:0}}>Clean up studio sketch photos, check orthographic views, calculate FSI/stairs, and lay out A1–A4 jury sheets right in your browser. Zero installs, zero subscriptions, works on any 2 GB phone.</p>
       <div className="row wrap" style={{marginTop:26}}>
-        <button className="btn" style={{minHeight:56,padding:'14px 28px',fontSize:17}} onClick={onEnter}>Open ARQORA app →</button>
-        <button className="btn secondary" style={{minHeight:56,padding:'14px 24px',fontSize:16}} onClick={onDemo}>Try the demo house</button>
-        {!installed && <button className="btn secondary" style={{minHeight:56,padding:'14px 24px',fontSize:16}} onClick={onInstall}>Install ARQORA</button>}
+        <button className="btn" style={{minHeight:58,padding:'14px 30px',fontSize:17}} onClick={onEnter}>Open Studio (No Sign-Up) →</button>
+        <button className="btn secondary" style={{minHeight:58,padding:'14px 24px',fontSize:16}} onClick={onSampleSheet||onDemo}>Try Sample A1 Sheet</button>
+        {!installed && <button className="btn secondary" style={{minHeight:58,padding:'14px 24px',fontSize:16}} onClick={onInstall}>Install ARQORA</button>}
         {installed && <span className="chip ok" style={{fontSize:13,padding:'10px 14px'}}>✓ Installed on this device</span>}
       </div>
-      <div className="row wrap" style={{marginTop:22,gap:8}} aria-label="Highlights">
-        {['Works offline','Runs on 2 GB phones','English only, simple words','No account · your files stay yours','Free forever'].map(x=><span key={x} className="chip">{x}</span>)}
+      <div className="grid3" style={{marginTop:44,alignItems:'stretch'}}>
+        <div className="blueprint-bg" style={{border:'1px solid #E9E3D6',borderRadius:16,padding:16,transform:'rotate(-2deg)'}} aria-label="Step 1: tilted phone photo of a sketch">
+          <svg viewBox="0 0 300 190" style={{width:'100%',height:'auto',display:'block'}} role="img" aria-label="Tilted photo of a hand sketch">
+            <g fill="none" stroke="#8A8578" strokeWidth="3" strokeLinecap="round">
+              <path d="M42 38 L262 30 L252 158 L36 166 Z" strokeDasharray="1 0"/>
+              <path d="M58 52 L150 48 L146 120 L54 124 Z"/>
+              <path d="M150 48 L248 44 L244 118 L148 120"/>
+              <path d="M62 140 q40 -18 84 -6 q52 14 96 -4" stroke="#B0A892"/>
+              <circle cx="205" cy="82" r="16" stroke="#B0A892"/>
+              <path d="M40 30 L250 22 L258 165 L48 172 Z" opacity="0.35"/>
+            </g>
+            <ellipse cx="230" cy="150" rx="70" ry="16" fill="#8A8578" opacity="0.16"/>
+          </svg>
+          <p className="small" style={{margin:'8px 0 0',fontWeight:700}}>1 · Tilted phone photo</p>
+        </div>
+        <div style={{display:'flex',alignItems:'center',justifyContent:'center'}} aria-hidden><span style={{fontSize:34,color:'#B4552D',fontFamily:'Georgia,serif'}}>{'→'}</span></div>
+        <div className="blueprint-bg" style={{border:'1px solid #E9E3D6',borderRadius:16,padding:16}} aria-label="Step 2: clean vector lines with scale">
+          <svg viewBox="0 0 300 190" style={{width:'100%',height:'auto',display:'block'}} role="img" aria-label="Clean vector plan with dimension">
+            <g fill="none" stroke="#1C1B17" strokeWidth="2.4">
+              <rect x="52" y="36" width="196" height="118"/>
+              <line x1="168" y1="36" x2="168" y2="154"/><line x1="168" y1="102" x2="248" y2="102"/>
+              <rect x="66" y="48" width="40" height="20"/><rect x="196" y="128" width="38" height="12" stroke="#B4552D"/>
+              <path d="M168 102 A30 30 0 0 1 198 132" stroke="#B4552D"/>
+            </g>
+            <line x1="52" y1="170" x2="248" y2="170" stroke="#B4552D" strokeWidth="2"/>
+            <line x1="52" y1="162" x2="52" y2="178" stroke="#B4552D" strokeWidth="2"/><line x1="248" y1="162" x2="248" y2="178" stroke="#B4552D" strokeWidth="2"/>
+            <text x="150" y="188" textAnchor="middle" fontFamily="Georgia,serif" fontSize="15" fill="#B4552D">9000</text>
+          </svg>
+          <p className="small" style={{margin:'8px 0 0',fontWeight:700}}>2 · Clean vectors + scale</p>
+        </div>
       </div>
-      <div className="blueprint-bg" style={{marginTop:36,border:'1px solid #E9E3D6',borderRadius:16,padding:'18px 18px 10px'}} aria-hidden="true">
-        <svg viewBox="0 0 860 360" style={{width:'100%',height:'auto',display:'block'}} role="img" aria-label="Line drawing of a house plan and elevation">
-          <g fill="none" stroke="#1C1B17" strokeWidth="2">
-            <rect x="60" y="60" width="300" height="200"/>
-            <line x1="200" y1="60" x2="200" y2="260"/><line x1="200" y1="170" x2="360" y2="170"/>
-            <rect x="78" y="76" width="52" height="26"/><rect x="250" y="218" width="70" height="14"/>
-            <path d="M200 170 A34 34 0 0 1 234 204" stroke="#B4552D"/>
-            <line x1="60" y1="292" x2="360" y2="292" stroke="#B4552D"/>
-            <line x1="60" y1="284" x2="60" y2="300" stroke="#B4552D"/><line x1="360" y1="284" x2="360" y2="300" stroke="#B4552D"/>
-            <path d="M500 260 L500 130 L590 78 L680 130 L680 260 Z"/>
-            <path d="M478 132 L590 58 L702 132" stroke="#B4552D"/>
-            <rect x="528" y="185" width="42" height="75"/><rect x="615" y="150" width="38" height="42"/>
-            <line x1="500" y1="292" x2="680" y2="292" stroke="#B4552D"/>
-            <line x1="500" y1="284" x2="500" y2="300" stroke="#B4552D"/><line x1="680" y1="284" x2="680" y2="300" stroke="#B4552D"/>
-            <circle cx="770" cy="90" r="26"/><path d="M770 70 L778 92 L770 86 L762 92 Z" fill="#1C1B17"/>
-          </g>
-          <text x="210" y="322" textAnchor="middle" fontFamily="Georgia,serif" fontSize="17" fill="#B4552D">9000</text>
-          <text x="590" y="322" textAnchor="middle" fontFamily="Georgia,serif" fontSize="17" fill="#B4552D">9000 · 3000 high</text>
-          <text x="770" y="132" textAnchor="middle" fontFamily="Georgia,serif" fontSize="15" fill="#1C1B17">N</text>
-          <text x="60" y="40" fontFamily="Georgia,serif" fontSize="15" fill="#7A766C">GROUND FLOOR PLAN — 1:50</text>
-          <text x="500" y="40" fontFamily="Georgia,serif" fontSize="15" fill="#7A766C">SOUTH ELEVATION</text>
+      <div style={{display:'flex',justifyContent:'center',margin:'6px 0'}} aria-hidden><span style={{fontSize:30,color:'#B4552D',fontFamily:'Georgia,serif',transform:'rotate(90deg)',display:'inline-block'}}>↓</span></div>
+      <div className="blueprint-bg" style={{border:'1px solid #E9E3D6',borderRadius:16,padding:18,maxWidth:760,margin:'0 auto'}} aria-label="Step 3: print-ready A1 sheet with title block">
+        <svg viewBox="0 0 640 250" style={{width:'100%',height:'auto',display:'block'}} role="img" aria-label="Print-ready A1 sheet with title block">
+          <rect x="30" y="20" width="580" height="210" fill="#FFFFFF" stroke="#1C1B17" strokeWidth="2.4"/>
+          <rect x="58" y="48" width="220" height="120" fill="none" stroke="#1C1B17" strokeWidth="2"/>
+          <line x1="58" y1="128" x2="278" y2="128" stroke="#1C1B17" strokeWidth="1.4"/>
+          <rect x="310" y="48" width="130" height="120" fill="none" stroke="#1C1B17" strokeWidth="2"/>
+          <circle cx="375" cy="108" r="34" fill="none" stroke="#B4552D" strokeWidth="2"/>
+          <rect x="395" y="150" width="215" height="80" fill="none" stroke="#1C1B17" strokeWidth="2.2"/>
+          <line x1="395" y1="182" x2="610" y2="182" stroke="#1C1B17" strokeWidth="1.2"/>
+          <line x1="500" y1="182" x2="500" y2="230" stroke="#1C1B17" strokeWidth="1.2"/>
+          <text x="410" y="172" fontFamily="Georgia,serif" fontSize="15" fill="#1C1B17">Studio Residence</text>
+          <text x="408" y="205" fontFamily="Georgia,serif" fontSize="12" fill="#7A766C">1:50 · A1</text>
         </svg>
+        <p className="small" style={{margin:'8px 0 0',fontWeight:700}}>3 · Print-ready A1 sheet — title block included</p>
+      </div>
+      <div className="grid2" style={{marginTop:26}} aria-label="Trust and performance">
+        {[['Works 100% Offline','Keep working when college Wi-Fi or mobile data drops.'],['Runs on 2 GB RAM Phones','No heavy laptop or cracked AutoCAD/Adobe required.'],['100% Private — Zero Cloud Uploads','Your drawings never leave your device. No login or account needed.'],['Any-College Ready','Set up your own college’s title block once and share a 1-click preset link with your class.']].map(([t,d])=>(
+          <div key={t} className="card" style={{padding:'16px 18px'}}><p style={{margin:0}}><span style={{color:'#B4552D',fontWeight:800}}>✓ </span><strong>{t}</strong></p><p className="muted small" style={{margin:'6px 0 0 22px'}}>{d}</p></div>))}
       </div>
       <section id="features" style={{marginTop:72,scrollMarginTop:90}}>
-        <h2 style={{fontSize:32,margin:'0 0 8px'}}>Everything in one place</h2>
-        <p className="muted" style={{maxWidth:640}}>One shared project system connects tracing, drawing, projections, sheets, review and your portfolio — no juggling five apps.</p>
-        <div className="grid3" style={{marginTop:22}}>
-          {feats.map(([v,t,d],i)=><button key={t} className="card" style={{textAlign:'left',cursor:'pointer'}} onClick={onEnter}><span style={{fontFamily:'Georgia,serif',fontStyle:'italic',color:'#B4552D',fontSize:15}}>{String(i+1).padStart(2,'0')}</span><h3 style={{marginTop:6}}>{t}</h3><p className="muted" style={{margin:0}}>{d}</p></button>)}
+        <p className="muted" style={{letterSpacing:'0.18em',fontWeight:700,fontSize:12}}>THE NIGHT-BEFORE-CRIT PROBLEM SOLVER</p>
+        <h2 style={{fontSize:34,margin:'8px 0 8px'}}>Four workflows that replace expensive software</h2>
+        <div className="grid2" style={{marginTop:22,gap:16}}>
+          {[['trace','01 · Perspective Sketch Scanner','Snap a tilted photo of your hand-drafted sheet. Auto-correct perspective, remove studio shadows, and export crisp vector lines or clean scans.'],
+            ['draw','02 · 2D CAD & Orthographic Lab','Draft with real architectural line weights (0.13–1.00 mm), hatches, and snapping — or test First- and Third-Angle projections with hidden lines before inking your physical sheet.'],
+            ['sheets','03 · A0–A4 Presentation & Tiled Printing','Compose jury boards with custom college title blocks, export 100% vector PDFs, or tile an A1 sheet across regular A4 pages for home printing.'],
+            ['utilities','04 · Pan-India Standards & Site Calculators','Check stairs, 1:12 ramps, FSI/FAR, sun-path, and sheet scale fit with transparent, editable rules (BIS SP 46 & NBC 2016 baselines).']].map(([v,t,d],i)=>(
+            <button key={t} className="card landing-feature" style={{textAlign:'left',cursor:'pointer',padding:24}} onClick={onEnter}>
+              <span style={{fontFamily:'Georgia,serif',fontStyle:'italic',color:'#B4552D',fontSize:16}}>{t.slice(0,2)}</span>
+              <h3 style={{margin:'8px 0 8px',fontSize:21}}>{t.slice(5)}</h3>
+              <p className="muted" style={{margin:0,lineHeight:1.65}}>{d}</p>
+              <p className="small" style={{margin:'12px 0 0',color:'#B4552D',fontWeight:700}}>Open in ARQORA →</p>
+            </button>))}
+        </div>
+      </section>
+      <section id="beforeafter" style={{marginTop:72,scrollMarginTop:90}}>
+        <h2 style={{fontSize:32,margin:'0 0 8px'}}>See it happen: messy sketch → clean drawing</h2>
+        <p className="muted">Drag the handle. Left is the phone photo of a notebook plan; right is what ARQORA Trace makes of it — straightened, cleaned, dimensioned.</p>
+        <div className="blueprint-bg" style={{position:'relative',border:'1px solid #E9E3D6',borderRadius:16,overflow:'hidden',aspectRatio:'16/9',touchAction:'none',cursor:'ew-resize',userSelect:'none'}}
+          onPointerDown={e=>{ (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); setBaDrag(true); const r=e.currentTarget.getBoundingClientRect(); setBa(Math.max(2,Math.min(98,((e.clientX-r.left)/r.width)*100))); }}
+          onPointerMove={e=>{ if(!baDrag) return; const r=e.currentTarget.getBoundingClientRect(); setBa(Math.max(2,Math.min(98,((e.clientX-r.left)/r.width)*100))); }}
+          onPointerUp={()=>setBaDrag(false)}
+          role="slider" aria-label="Before after comparison slider" aria-valuenow={Math.round(ba)} aria-valuemin={0} aria-valuemax={100} tabIndex={0}
+          onKeyDown={e=>{ if(e.key==='ArrowLeft') setBa(v=>Math.max(2,v-4)); if(e.key==='ArrowRight') setBa(v=>Math.min(98,v+4)); }}>
+          <svg viewBox="0 0 800 450" preserveAspectRatio="xMidYMid slice" style={{position:'absolute',inset:0,width:'100%',height:'100%'}} role="img" aria-label="Before: messy hand sketch">
+            <rect width="800" height="450" fill="#EDE8DC"/>
+            <g fill="none" stroke="#8A8578" strokeWidth="4" strokeLinecap="round">
+              <path d="M120 90 L470 74 L452 330 L104 346 Z"/>
+              <path d="M300 82 L292 338"/>
+              <path d="M296 226 L458 218"/>
+              <path d="M128 300 q60 -26 130 -8 q70 20 150 -6"/>
+              <circle cx="378" cy="150" r="34"/>
+              <path d="M140 130 q90 26 180 6" strokeDasharray="2 10" opacity="0.6"/>
+            </g>
+            <ellipse cx="560" cy="330" rx="180" ry="54" fill="#8A8578" opacity="0.18"/>
+            <text x="726" y="52" textAnchor="end" fontFamily="Georgia,serif" fontSize="20" fill="#7A766C">BEFORE — phone photo</text>
+          </svg>
+          <svg viewBox="0 0 800 450" preserveAspectRatio="xMidYMid slice" style={{position:'absolute',inset:0,width:'100%',height:'100%',clipPath:`inset(0 ${100-ba}% 0 0)`}} role="img" aria-label="After: clean vector drawing">
+            <rect width="800" height="450" fill="#FFFFFF"/>
+            <g fill="none" stroke="#1C1B17" strokeWidth="3">
+              <rect x="120" y="90" width="350" height="240"/>
+              <line x1="295" y1="90" x2="295" y2="330"/><line x1="295" y1="215" x2="470" y2="215"/>
+              <rect x="140" y="112" width="62" height="30"/><rect x="340" y="280" width="96" height="18" stroke="#B4552D"/>
+              <path d="M295 215 A42 42 0 0 1 337 257" stroke="#B4552D"/>
+            </g>
+            <line x1="120" y1="362" x2="470" y2="362" stroke="#B4552D" strokeWidth="2.4"/>
+            <line x1="120" y1="352" x2="120" y2="372" stroke="#B4552D" strokeWidth="2.4"/><line x1="470" y1="352" x2="470" y2="372" stroke="#B4552D" strokeWidth="2.4"/>
+            <text x="295" y="394" textAnchor="middle" fontFamily="Georgia,serif" fontSize="22" fill="#B4552D">9000</text>
+            <rect x="540" y="300" width="210" height="110" fill="none" stroke="#1C1B17" strokeWidth="2.4"/>
+            <line x1="540" y1="345" x2="750" y2="345" stroke="#1C1B17" strokeWidth="1.4"/>
+            <text x="558" y="334" fontFamily="Georgia,serif" fontSize="17" fill="#1C1B17">Ground Floor Plan</text>
+            <text x="558" y="382" fontFamily="Georgia,serif" fontSize="14" fill="#7A766C">Scale 1:50 · Sheet 1</text>
+            <text x="74" y="52" fontFamily="Georgia,serif" fontSize="20" fill="#1C1B17">AFTER — ARQORA Trace</text>
+          </svg>
+          <div style={{position:'absolute',left:`${ba}%`,top:0,bottom:0,width:3,background:'#B4552D',transform:'translateX(-50%)',pointerEvents:'none'}} aria-hidden>
+            <span style={{position:'absolute',top:'50%',left:'50%',transform:'translate(-50%,-50%)',width:44,height:44,minWidth:44,minHeight:44,borderRadius:'50%',background:'#B4552D',color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontSize:18,fontWeight:800,boxShadow:'0 4px 14px rgba(0,0,0,0.25)'}}>↔</span>
+          </div>
+        </div>
+        <input type="range" min={2} max={98} value={ba} onChange={e=>setBa(+e.target.value)} aria-label="Before after slider" style={{width:'100%',marginTop:12}}/>
+      </section>
+      <section id="who" style={{marginTop:72,scrollMarginTop:90}}>
+        <h2 style={{fontSize:32,margin:'0 0 20px'}}>Who it’s for</h2>
+        <div className="grid2">
+          <div className="card" style={{padding:24}}><h3 style={{marginTop:0}}>For Architecture Students (1st–5th Year)</h3><p className="muted" style={{lineHeight:1.7}}>Verify orthographic projections before exams, clean up hand-drafted portfolio photos, and lay out studio boards fast.</p></div>
+          <div className="card" style={{padding:24}}><h3 style={{marginTop:0}}>For Interns &amp; Architects</h3><p className="muted" style={{lineHeight:1.7}}>Capture rough site measurements on your phone, check NBC/state FSI &amp; stair norms with live math audits, and export .svg/.dxf files for CAD.</p></div>
         </div>
       </section>
       <section id="how" style={{marginTop:72,scrollMarginTop:90}}>

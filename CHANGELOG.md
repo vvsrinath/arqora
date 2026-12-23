@@ -194,3 +194,11 @@
 - Sheets: "Insert Compliance Audit Block" stamps a vector Area Statement & Compliance Audit table (plot, setbacks, coverage, FSI, stair/ramp checks, timestamp, override flag) using the latest Utilities audit summary.
 - Tamper-evident stamp: Ruleset name (Unmodified/Custom Edited) + 6-char audit hash (sensitive low-bits djb2 over summary+ruleset) — any edited value changes the hash.
 - Tests: 89 pass (rules math: FSI 480/300=1.60 FAIL vs 1.50, setback footprint, tier fallback, hash sensitivity).
+
+## 2.9.0 — Landing page rebuilt to the Night-Before-Crit brief
+- Hero: "From Hand Sketch to Print-Ready Architectural Sheets — Free & Offline." with exact subheadline, primary CTA "Open Studio (No Sign-Up)", secondary "Try Sample A1 Sheet" (loads demo project straight into Sheets — no blank screen), install CTA, and a 3-step visual (tilted phone photo → clean vectors + scale → print-ready A1 title-block sheet).
+- Trust strip: Works 100% Offline · Runs on 2 GB RAM Phones · 100% Private (Zero Cloud Uploads) · Any-College Ready (preset link).
+- "Night-Before-Crit Problem Solver": the 4 workflow cards with studio copy (Perspective Sketch Scanner, 2D CAD & Orthographic Lab, A0–A4 Presentation & Tiled Printing, Pan-India Standards & Site Calculators).
+- Interactive Before/After slider (drag handle, keyboard arrows, range input): messy notebook sketch → straightened, dimensioned clean drawing with title block.
+- Who It's For: Architecture Students (1st–5th Year) / Interns & Architects columns, with the About, Install, FAQ and ownership footer retained below.
+- Tests: 89 pass.
