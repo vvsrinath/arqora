@@ -1,0 +1,341 @@
+import { describe, it, expect } from 'vitest';
+import { polygonArea, douglasPeucker, perimeter, homography, applyH, offsetPolyline } from '../src/core/geometry/utils';
+import { sauvola, thin, skeletonToPolylines } from '../src/core/geometry/imageTrace';
+import { validateBoxes } from '../src/core/geometry/ortho';
+import { stairCalc, fsiCalc, solarPos } from '../src/studios/utilities/UtilitiesStudio';
+import { parseSvg, shapesToSvg } from '../src/core/geometry/svg';
+import { makeShape } from '../src/core/model/types';
+
+describe('geometry',()=>{
+  it('polygon area',()=>{ expect(polygonArea([{x:0,y:0},{x:10,y:0},{x:10,y:10},{x:0,y:10}])).toBe(100); });
+  it('perimeter',()=>{ expect(perimeter([{x:0,y:0},{x:3,y:4}])).toBe(5); });
+  it('simplify keeps endpoints',()=>{ const out=douglasPeucker([{x:0,y:0},{x:5,y:0.1},{x:10,y:0}],2); expect(out.length).toBe(2); });
+  it('homography identity-ish',()=>{ const h=homography([{x:0,y:0},{x:100,y:0},{x:100,y:100},{x:0,y:100}],[{x:0,y:0},{x:100,y:0},{x:100,y:100},{x:0,y:100}]); expect(h).not.toBeNull(); const p=applyH(h!,{x:50,y:50}); expect(Math.abs(p.x-50)).toBeLessThan(1); });
+  it('offset shifts',()=>{ const o=offsetPolyline([{x:0,y:0},{x:100,y:0}],10); expect(o[0].y).toBe(10); });
+});
+describe('image trace',()=>{
+  it('sauvola produces binary',()=>{ const g=new Uint8ClampedArray(100).fill(200); g[50]=10; const o=sauvola(g,10,10); expect(o[50]).toBe(0); expect(o[0]).toBe(255); });
+  it('thin a block to skeleton',()=>{ const w=20,h=20; const b=new Uint8ClampedArray(w*h).fill(255); for(let y=8;y<12;y++) for(let x=2;x<18;x++) b[y*w+x]=0; const s=thin(b,w,h); const lines=skeletonToPolylines(s,w,h,p=>p,1); expect(lines.length).toBeGreaterThan(0); });
+});
+describe('ortho',()=>{
+  it('height mismatch detected',()=>{ const iss=validateBoxes([{id:'1',name:'A',x:0,y:0,z:0,w:1000,d:1000,h:3000}],{frontH:3000,sideH:2850}); expect(iss.some(i=>i.message.includes('Height mismatch'))).toBe(true); });
+  it('overlap flagged',()=>{ const iss=validateBoxes([{id:'1',name:'A',x:0,y:0,z:0,w:1000,d:1000,h:1000},{id:'2',name:'B',x:500,y:0,z:0,w:1000,d:1000,h:1000}]); expect(iss.length).toBeGreaterThan(0); });
+});
+describe('utilities',()=>{
+  it('stair 2R+T',()=>{ expect(stairCalc(150,280,3000).going).toBe(580); });
+  it('fsi',()=>{ expect(fsiCalc(1000,2400,1).far).toBeCloseTo(2.4); });
+  it('solar noon ~ south/north plausible',()=>{ const s=solarPos(13.08,172,12); expect(s.altitude).toBeGreaterThan(40); });
+});
+describe('svg',()=>{
+  it('roundtrip shape',()=>{ const svg=shapesToSvg([makeShape({kind:'line',points:[{x:0,y:0},{x:100,y:0}]})],500,500); expect(svg).toContain('<line'); const parsed=parseSvg(svg); expect(parsed.paths.length).toBe(1); });
+  it('parse strips scripts',()=>{ const parsed=parseSvg('<svg><script>alert(1)</script><polyline points="0,0 10,10"/></svg>'); expect(parsed.paths.length).toBe(1); });
+});
+
+import { lessonProgress, LESSONS } from '../src/studios/learn/LearnStudio';
+import { getPerfSettings } from '../src/core/perf';
+import { newProject } from '../src/core/model/types';
+describe('kid learn progress',()=>{
+  it('starts at zero with no project',()=>{ expect(lessonProgress(null,{}).doneCount).toBe(0); expect(LESSONS.length).toBe(6); });
+  it('ticks lessons as shapes appear',()=>{
+    const p=newProject('Test');
+    p.shapes=[makeShape({kind:'line',points:[{x:0,y:0},{x:10,y:0}]}), makeShape({kind:'rect',points:[{x:0,y:0},{x:10,y:10}]}), makeShape({kind:'circle',points:[{x:0,y:0},{x:5,y:0}]})];
+    const r=lessonProgress(p,{sheets:true}); expect(r.done[0]).toBe(true); expect(r.done[1]).toBe(true); expect(r.done[5]).toBe(true);
+  });
+  it('perf settings always give sane caps',()=>{ const s=getPerfSettings(); expect(s.maxImageDim).toBeGreaterThan(0); expect(s.undoLimit).toBeGreaterThan(0); expect(s.traceMaxShapes).toBeGreaterThan(0); });
+});
+
+import { projectedEdges, bottomViews, rearViews, rightViews } from '../src/core/geometry/ortho';
+describe('hidden lines + booleans primitives',()=>{
+  it('edge behind a nearer box is hidden in front view',()=>{
+    const boxes=[{id:'near',name:'Near',x:0,y:0,z:0,w:2000,d:1000,h:2000},{id:'far',name:'Far',x:0,y:3000,z:0,w:2000,d:1000,h:2000}];
+    const edges=projectedEdges(boxes as any,'front');
+    const farEdges=edges.filter(e=>e.boxId==='far');
+    expect(farEdges.length).toBe(12);
+    expect(farEdges.some(e=>e.hidden)).toBe(true); // directly behind near box
+  });
+  it('no occlusion when side by side',()=>{
+    const boxes=[{id:'a',name:'A',x:0,y:0,z:0,w:1000,d:1000,h:1000},{id:'b',name:'B',x:3000,y:0,z:0,w:1000,d:1000,h:1000}];
+    expect(projectedEdges(boxes as any,'front').every(e=>!e.hidden)).toBe(true);
+  });
+});
+
+import { trimPath, extendPath } from '../src/core/geometry/utils';
+describe('trim/extend + wasm fallback equivalence',()=>{
+  it('trims tail at crossing',()=>{
+    const cut=trimPath([{x:0,y:0},{x:100,y:0},{x:200,y:0}], [[{x:150,y:-10},{x:150,y:10}]]);
+    expect(cut).not.toBeNull(); expect(cut![cut!.length-1].x).toBeCloseTo(150); expect(cut!.length).toBe(3);
+  });
+  it('no crossing -> null (no change)',()=>{ expect(trimPath([{x:0,y:0},{x:10,y:0}],[[{x:50,y:0},{x:60,y:0}]])).toBeNull(); });
+  it('extends to meet a line',()=>{
+    const ext=extendPath([{x:0,y:0},{x:100,y:0}], [[{x:150,y:-10},{x:150,y:10}]]);
+    expect(ext).not.toBeNull(); expect(ext![ext!.length-1].x).toBeCloseTo(150);
+  });
+  it('extend away from target -> null',()=>{ expect(extendPath([{x:0,y:0},{x:-100,y:0}], [[{x:150,y:-10},{x:150,y:10}]])).toBeNull(); });
+});
+
+import { sectionRects } from '../src/core/geometry/ortho';
+describe('sections',()=>{
+  it('cuts only boxes spanning the plane',()=>{
+    const boxes=[{id:'1',name:'A',x:0,y:0,z:0,w:3000,d:2000,h:3000},{id:'2',name:'B',x:5000,y:0,z:0,w:1000,d:1000,h:1000}];
+    expect(sectionRects(boxes as any,1500).map(r=>r.name)).toEqual(['A']);
+    expect(sectionRects(boxes as any,5500).map(r=>r.name)).toEqual(['B']);
+    expect(sectionRects(boxes as any,4000)).toEqual([]);
+    const r=sectionRects(boxes as any,1500)[0]; expect(r.d).toBe(2000); expect(r.h).toBe(3000);
+  });
+});
+
+import { planSectionRects, planBBox } from '../src/core/geometry/ortho';
+import { makeShape as mk2 } from '../src/core/model/types';
+describe('plan section',()=>{
+  const layers=[{id:'walls',name:'Walls',visible:true,locked:false,color:'#000',strokeWidthMm:0.5},{id:'doors',name:'Doors',visible:true,locked:false,color:'#000',strokeWidthMm:0.35}];
+  it('rect wall cut at assumed height',()=>{
+    const shapes=[mk2({kind:'rect',layerId:'walls',name:'Room',points:[{x:0,y:0},{x:4000,y:3000}]})];
+    const r=planSectionRects(shapes,layers as any,2000,3000);
+    expect(r.length).toBe(1); expect(r[0].y).toBe(0); expect(r[0].w).toBe(3000); expect(r[0].h).toBe(3000); expect(r[0].isWall).toBe(true);
+  });
+  it('misses when cut outside',()=>{ const shapes=[mk2({kind:'rect',layerId:'walls',name:'Room',points:[{x:0,y:0},{x:1000,y:1000}]})]; expect(planSectionRects(shapes,layers as any,5000,3000)).toEqual([]); });
+  it('polygon even-odd intervals',()=>{
+    const shapes=[mk2({kind:'polygon',layerId:'doors',name:'Poly',points:[{x:0,y:0},{x:4000,y:0},{x:4000,y:2000},{x:0,y:2000}]} )];
+    const r=planSectionRects(shapes,layers as any,2000,3000); expect(r.length).toBe(1); expect(r[0].w).toBe(2000); expect(r[0].h).toBe(1500);
+  });
+  it('bbox spans shapes',()=>{ expect(planBBox([mk2({points:[{x:5,y:7},{x:50,y:70}]})]).x2).toBe(50); });
+});
+
+import { findHatchTarget } from '../src/core/geometry/utils';
+import { elevationItems } from '../src/core/geometry/ortho';
+describe('flood hatch + elevation heights',()=>{
+  const layers=[{id:'walls',name:'Walls',visible:true,locked:false,color:'#000',strokeWidthMm:0.5},{id:'windows',name:'Windows',visible:true,locked:false,color:'#000',strokeWidthMm:0.35}];
+  it('flood pick finds topmost closed shape only',()=>{
+    const shapes=[mk2({kind:'rect',layerId:'walls',name:'Outer',points:[{x:0,y:0},{x:1000,y:1000}]}), mk2({kind:'rect',layerId:'walls',name:'Inner',points:[{x:200,y:200},{x:400,y:400}]}), mk2({kind:'line',layerId:'walls',name:'Line',points:[{x:0,y:0},{x:1000,y:1000}]})];
+    expect(findHatchTarget(shapes as any,{x:300,y:300})?.name).toBe('Inner');
+    expect(findHatchTarget(shapes as any,{x:900,y:900})?.name).toBe('Outer');
+    expect(findHatchTarget(shapes as any,{x:5000,y:5000})).toBeNull();
+  });
+  it('explicit height overrides layer assumption',()=>{
+    const shapes=[mk2({kind:'rect',layerId:'windows',name:'Window',heightMm:1200,points:[{x:0,y:0},{x:1500,y:100}]}), mk2({kind:'rect',layerId:'windows',name:'Vent',points:[{x:0,y:500},{x:1000,y:600}]})];
+    const items=elevationItems(shapes as any,layers as any,3000);
+    const win=items.find(i=>i.name==='Window')!, vent=items.find(i=>i.name==='Vent')!;
+    expect(win.h).toBe(1200); expect(win.explicit).toBe(true);
+    expect(vent.h).toBe(1800); expect(vent.explicit).toBe(false);
+    expect(items[0].name).toBe('Vent'); // far (larger Y) first
+  });
+});
+
+import { sanitizeId, opfsAvailable } from '../src/core/storage/opfs';
+describe('OPFS storage backend',()=>{
+  it('accepts normal ids, rejects traversal',()=>{
+    expect(sanitizeId('abc123_-X')).toBe('abc123_-X');
+    expect(sanitizeId('../evil')).toBeNull(); expect(sanitizeId('a/b')).toBeNull(); expect(sanitizeId('')).toBeNull();
+  });
+  it('reports availability boolean without crashing (jsdom: false)',()=>{ expect(typeof opfsAvailable()).toBe('boolean'); });
+});
+
+import { joinPaths, splitPath } from '../src/core/geometry/utils';
+import { TA_LESSONS, LESSONS as LEARN_LESSONS } from '../src/studios/learn/LearnStudio';
+describe('join/split + tamil lessons',()=>{
+  it('joins closest endpoints and orients B',()=>{
+    const m=joinPaths([{x:0,y:0},{x:100,y:0}],[{x:120,y:0},{x:200,y:0}]);
+    expect(m).not.toBeNull(); expect(m![0].x).toBe(0); expect(m![m!.length-1].x).toBe(200);
+    const m2=joinPaths([{x:0,y:0},{x:100,y:0}],[{x:200,y:0},{x:120,y:0}]); // B reversed
+    expect(m2![m2!.length-1].x).toBe(200);
+  });
+  it('splits at middle sharing the point',()=>{
+    const pts=[{x:0,y:0},{x:10,y:0},{x:20,y:0},{x:30,y:0},{x:40,y:0}];
+    const [a,b]=splitPath(pts)!; expect(a[a.length-1]).toEqual(b[0]); expect(a.length+b.length).toBe(pts.length+1);
+  });
+  it('every lesson has a Tamil translation with same step count',()=>{
+    for(const l of LEARN_LESSONS){ const t=TA_LESSONS[l.id]; expect(t, l.id).toBeTruthy(); expect(t.steps.length).toBe(l.steps.length); expect(t.title.length).toBeGreaterThan(3); }
+  });
+});
+
+import { buildDemoProject } from '../src/core/demo';
+describe('demo project + symbol',()=>{
+  it('demo house has plan shapes, labels, north arrow, 2 sheets',()=>{
+    const p=buildDemoProject();
+    expect(p.shapes.length).toBeGreaterThan(12);
+    expect(p.shapes.some(s=>s.name.includes('North'))).toBe(true);
+    expect(p.shapes.some(s=>s.kind==='text'&&s.text==='LIVING')).toBe(true);
+    expect(p.pages.length).toBe(2);
+    expect(p.student.fullName).toContain('Demo');
+  });
+});
+
+import { sheetShapes } from '../src/studios/sheets/SheetsStudio';
+import { cloneShapesWithOffset } from '../src/core/geometry/utils';
+import { HI_LESSONS, HI_GLOSSARY, TA_GLOSSARY7 } from '../src/studios/learn/LearnStudio';
+describe('sheet filter / clone / hindi',()=>{
+  it('sheetShapes respects per-sheet shapeIds',()=>{
+    const p=newProject('T'); const a=mk2({name:'A',points:[{x:0,y:0},{x:1,y:1}]}); const b=mk2({name:'B',points:[{x:0,y:0},{x:1,y:1}]});
+    p.shapes=[a,b]; (p.pages[0] as any).shapeIds=[b.id];
+    expect(sheetShapes(p,p.pages[0].id).map(s=>s.name)).toEqual(['B']);
+    (p.pages[0] as any).shapeIds=[];
+    expect(sheetShapes(p,p.pages[0].id).length).toBe(2);
+  });
+  it('clone offsets with fresh ids, originals untouched',()=>{
+    const src=[mk2({name:'X',points:[{x:10,y:10},{x:20,y:10}]})];
+    const out=cloneShapesWithOffset(src as any,100,50,()=>'newid');
+    expect(out[0].id).toBe('newid'); expect(out[0].points[0]).toEqual({x:110,y:60}); expect(src[0].points[0].x).toBe(10);
+  });
+  it('hindi lessons complete + glossaries aligned (7)',()=>{
+    for(const l of LEARN_LESSONS){ const t=HI_LESSONS[l.id]; expect(t,l.id).toBeTruthy(); expect(t.steps.length).toBe(l.steps.length); }
+    expect(HI_GLOSSARY.length).toBe(7); expect(TA_GLOSSARY7.length).toBe(7);
+  });
+});
+
+import { parseDxf } from '../src/core/geometry/dxf';
+import { analyzeGray } from '../src/core/geometry/imageTrace';
+describe('DXF import',()=>{
+  const dxf = [
+    '0','SECTION','2','HEADER','9','$INSUNITS','70','4','0','ENDSEC',
+    '0','SECTION','2','ENTITIES',
+    '0','LINE','8','Walls','10','0.0','20','0.0','11','3000.0','21','0.0',
+    '0','LWPOLYLINE','70','1','10','0.0','20','1000.0','10','2000.0','20','1000.0','10','2000.0','20','3000.0',
+    '0','CIRCLE','10','5000.0','20','5000.0','40','250.0',
+    '0','TEXT','10','100.0','20','200.0','1','Living Room',
+    '0','ENDSEC','0','EOF'
+  ].join('\n');
+  it('parses line/polyline/circle/text with Y flip',()=>{
+    const r=parseDxf(dxf);
+    expect(r.insunits).toBe(4); expect(r.scaleToMm).toBe(1);
+    expect(r.shapes.map(s=>s.kind)).toEqual(['line','polygon','circle','text']);
+    expect(r.shapes[0].points[1].x).toBe(3000);
+    expect(r.shapes[1].points[0].y).toBe(-1000); // flipped
+    expect(r.shapes[2].points[1].x).toBe(250);
+    expect(r.shapes[3].text).toBe('Living Room');
+  });
+  it('inch units scale x25.4',()=>{
+    const inch = dxf.replace("'70','4'","'70','1'").replace("$INSUNITS","$INSUNITS");
+    const txt = dxf.split('\n').join('\n').replace(/^4$/m,'1');
+    expect(parseDxf(txt).scaleToMm).toBe(25.4);
+  });
+});
+describe('photo quality',()=>{
+  it('sharp checkerboard scores high, flat blur scores low',()=>{
+    const w=32,h=32, sharp=new Uint8ClampedArray(w*h), flat=new Uint8ClampedArray(w*h).fill(128);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++) sharp[y*w+x]=80+((x*37+y*91)%120); // fine grain texture (central differences cancel on perfect checkerboards)
+    expect(analyzeGray(sharp,w,h).score).toBeGreaterThan(70);
+    expect(analyzeGray(flat,w,h).score).toBeLessThan(70);
+    expect(analyzeGray(flat,w,h).hints.join(' ')).toMatch(/blurry|soft/i);
+  });
+  it('glare detected',()=>{
+    const g=new Uint8ClampedArray(32*32).fill(255); g.fill(100,0,800);
+    expect(analyzeGray(g,32,32).glarePct).toBeGreaterThan(5);
+  });
+});
+describe('sill heights',()=>{
+  it('window sill offsets elevation',()=>{
+    const layers=[{id:'windows',name:'Windows',visible:true,locked:false,color:'#000',strokeWidthMm:0.35}];
+    const shapes=[mk2({kind:'rect',layerId:'windows',name:'Win',heightMm:1200,sillMm:900,points:[{x:0,y:0},{x:1500,y:100}]})];
+    const it=elevationItems(shapes as any,layers as any,3000)[0];
+    expect(it.sill).toBe(900); expect(it.h).toBe(1200);
+  });
+});
+
+import { translate, LANGS } from '../src/core/i18n';
+describe('UI i18n completeness',()=>{
+  it('every key used exists in en/ta/hi',()=>{
+    const keys=['nav.home','nav.projects','nav.learn','nav.trace','nav.draw','nav.ortho','nav.sheets','nav.campus','nav.review','nav.utilities','nav.settings','common.save','home.heroTitle','projects.title','settings.language','trace.s3','tool.rect','draw.layers','ortho.front','sheets.exportPdf','campus.student','review.title','utilities.title'];
+    for(const l of LANGS) for(const k of keys){ const v=translate(l.id,k); expect(v,k+' '+l.id).not.toBe(k); expect(v.length).toBeGreaterThan(1); }
+    // spot-check distinct translations
+    expect(translate('ta','nav.home')).toBe('முகப்பு');
+    expect(translate('hi','nav.sheets')).toBe('शीट');
+    expect(translate('en','missing.key.zzz')).toBe('missing.key.zzz');
+  });
+});
+
+import { parseDxf as parseDxf2 } from '../src/core/geometry/dxf';
+import { customStandards, saveCustomStandards, getAllStandards, STANDARDS as PRESETS } from '../src/standards/profiles';
+describe('remaining-feature helpers',()=>{
+  it('dxf with only header -> no shapes, no crash',()=>{ const r=parseDxf2('0\nSECTION\n2\nHEADER\n0\nENDSEC\n0\nEOF\n'); expect(r.shapes).toEqual([]); });
+  it('custom standards round-trip through storage',()=>{
+    if (typeof localStorage === 'undefined') { expect(getAllStandards().length).toBeGreaterThanOrEqual(PRESETS.length); return; }
+    saveCustomStandards([]);
+    const copy={...PRESETS[0],id:'custom-test',name:'My copy'};
+    saveCustomStandards([copy as any]);
+    expect(customStandards().length).toBe(1);
+    expect(getAllStandards().some(s=>s.id==='custom-test')).toBe(true);
+    saveCustomStandards([]);
+  });
+  it('bottom/rear views exist',()=>{
+    const boxes=[{id:'1',name:'A',x:0,y:0,z:0,w:2000,d:1000,h:3000}];
+    expect(bottomViews(boxes as any)[0].h).toBe(1000);
+    expect(rearViews(boxes as any)[0].y).toBe(-3000);
+    expect(projectedEdges(boxes as any,'rear').length).toBe(12);
+    expect(projectedEdges(boxes as any,'bottom').length).toBe(12);
+  });
+});
+
+import { deriveSkills, projectThumbnail } from '../src/studios/portfolio/PortfolioStudio';
+import { computeRubric, DEFAULT_RUBRIC } from '../src/studios/review/ReviewStudio';
+describe('jury rubric + portfolio',()=>{
+  it('rubric totals and grades',()=>{
+    expect(computeRubric(DEFAULT_RUBRIC).maxTotal).toBe(100);
+    const r=computeRubric([{name:'A',max:20,score:18},{name:'B',max:20,score:10}]);
+    expect(r).toMatchObject({total:28,maxTotal:40,percent:70,grade:'B (Good)'});
+    const clamped=computeRubric([{name:'A',max:10,score:99}]); expect(clamped.total).toBe(10);
+  });
+  it('skills derived from contents only',()=>{
+    const p=newProject('X'); p.orthoBoxes=[]; expect(deriveSkills(p)).toEqual([]);
+    p.shapes=[mk2({kind:'dimension',name:'D',points:[{x:0,y:0},{x:1,y:1}]})]; p.orthoBoxes=[{id:'1',name:'B',x:0,y:0,z:0,w:1,d:1,h:1}];
+    const sk=deriveSkills(p); expect(sk).toContain('Dimensioning'); expect(sk).toContain('Orthographic projection');
+  });
+  it('empty project thumbnail is a placeholder svg',()=>{
+    expect(projectThumbnail(newProject('E'))).toContain('No drawings yet');
+  });
+});
+
+import { snapPoint } from '../src/core/geometry/utils';
+describe('perpendicular + tangent snap, right view',()=>{
+  it('perpendicular foot-of-perpendicular snap',()=>{
+    const shapes=[mk2({kind:'line',name:'L',points:[{x:0,y:0},{x:1000,y:0}]})];
+    const r=snapPoint({x:500,y:30},shapes as any,{grid:0,endpoint:false,midpoint:false,center:false,intersection:false,perpendicular:true});
+    expect(r.kind).toBe('perpendicular'); expect(r.p).toEqual({x:500,y:0});
+  });
+  it('tangent point on circle',()=>{
+    const shapes=[mk2({kind:'circle',name:'C',points:[{x:0,y:0},{x:100,y:0}]})];
+    const r=snapPoint({x:200,y:100},shapes as any,{grid:0,endpoint:false,midpoint:false,center:false,intersection:false,tangent:true});
+    expect(r.kind).toBe('tangent'); expect(Math.hypot(r.p.x,r.p.y)).toBeCloseTo(100,0);
+  });
+  it('right-side projected edges = 12',()=>{
+    const boxes=[{id:'1',name:'A',x:0,y:0,z:0,w:2000,d:1000,h:3000}];
+    expect(projectedEdges(boxes as any,'right').length).toBe(12);
+    expect(rightViews(boxes as any)[0].w).toBe(1000);
+  });
+});
+
+import { detectPlatform, installSteps } from '../src/core/install';
+describe('install helpers + native PWA',()=>{
+  it('detects android/ios/desktop',()=>{
+    expect(detectPlatform('Mozilla/5.0 (Linux; Android 13; Pixel)')).toBe('android');
+    expect(detectPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)')).toBe('ios');
+    expect(detectPlatform('Mozilla/5.0 (Windows NT 10.0; Win64)')).toBe('desktop');
+    expect(installSteps('ios').join(' ')).toMatch(/Add to Home Screen/);
+    expect(installSteps('android').join(' ')).toMatch(/Install app/);
+  });
+});
+
+import { findOverlapOffset } from '../src/core/geometry/imageTrace';
+import { trueScaleViewBox, parseScaleDen } from '../src/studios/sheets/SheetsStudio';
+import { mergePdfBuffers } from '../src/studios/utilities/UtilitiesStudio';
+describe('scanner stitch + true scale + pdf merge (replacement features)',()=>{
+  it('finds overlap between shifted halves',()=>{
+    // master 100x40 pattern; A = left 70 cols, B = right 70 cols (overlap 40)
+    const MW=100,MH=40, master=new Float32Array(MW*MH);
+    for(let y=0;y<MH;y++)for(let x=0;x<MW;x++) master[y*MW+x]=(x*37+y*91)%251;
+    const AW=70,BW=70, a=new Float32Array(AW*MH), b=new Float32Array(BW*MH);
+    for(let y=0;y<MH;y++){ for(let x=0;x<AW;x++) a[y*AW+x]=master[y*MW+x]; for(let x=0;x<BW;x++) b[y*BW+x]=master[y*MW+30+x]; }
+    const r=findOverlapOffset(a,AW,MH,b,BW,MH,'h');
+    expect(r.overlap).toBeGreaterThanOrEqual(38); expect(r.overlap).toBeLessThanOrEqual(42); expect(r.error).toBeLessThan(2);
+  });
+  it('true scale viewBox maps paper mm at 1:50',()=>{
+    expect(parseScaleDen('1:50')).toBe(50); expect(parseScaleDen('NTS')).toBe(50);
+    const vb=trueScaleViewBox({x1:0,y1:0,x2:9000,y2:6000},420,297,50).split(' ').map(Number);
+    expect(vb[2]).toBe(420*50); expect(vb[3]).toBe(297*50);
+  });
+  it('merges two PDFs into one with summed pages', async()=>{
+    const { PDFDocument } = await import('pdf-lib');
+    const d1=await PDFDocument.create(); d1.addPage([200,200]); const d2=await PDFDocument.create(); d2.addPage([200,200]); d2.addPage([200,200]);
+    const out=await mergePdfBuffers([await d1.save(), await d2.save()]);
+    expect(out.pages).toBe(3); expect(out.bytes.length).toBeGreaterThan(500);
+  });
+});

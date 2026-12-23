@@ -1,0 +1,5 @@
+# ARQORA on Cloudflare Pages — 100% static, runs entirely on the user's device.
+# No Workers, no server APIs, no database: the browser does all drawing work.
+name = "arqora"
+compatibility_date = "2024-11-01"
+pages_build_output_dir = "dist"

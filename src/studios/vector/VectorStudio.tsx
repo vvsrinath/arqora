@@ -1,0 +1,413 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ArqoraProject, Shape, Tool, Vec } from '../../core/model/types';
+import { LINE_WEIGHTS, DASHES, makeShape, uid } from '../../core/model/types';
+import { bbox, hitTest, snapPoint, dist, douglasPeucker, offsetPolyline, rotatePts, scalePts, mirrorPts, polygonArea, perimeter, trimPath, extendPath, findHatchTarget, joinPaths, splitPath, cloneShapesWithOffset } from '../../core/geometry/utils';
+import { simplifyPointsWasm } from '../../core/wasm/kernel';
+import { useT } from '../../core/i18n';
+import { parseDxf } from '../../core/geometry/dxf';
+import { shapeToSvg, shapesToSvg, parseSvg } from '../../core/geometry/svg';
+
+interface Props { project: ArqoraProject; update: (fn:(p:ArqoraProject)=>ArqoraProject, label?:string)=>void; updateLive?: (fn:(p:ArqoraProject)=>ArqoraProject)=>void; pushUndo?: (label?:string)=>void; commitLive?: (label?:string)=>void; mode: string; notify:(m:string)=>void; onOpenTrace:()=>void; }
+
+const TOOLS: {id:Tool; label:string; icon:string; hint:string}[] = [
+  {id:'select',label:'Select',icon:'↖',hint:'Click a shape to select. Shift-click adds more. Drag to move together.'},
+  {id:'pan',label:'Pan',icon:'✋',hint:'Drag to pan the canvas.'},
+  {id:'node',label:'Nodes',icon:'◆',hint:'Drag points to reshape a path. Double-click a point to delete it.'},
+  {id:'line',label:'Line',icon:'╱',hint:'Click start, click end.'},
+  {id:'polyline',label:'Polyline',icon:'⌒',hint:'Click points, double-click or Enter to finish.'},
+  {id:'rect',label:'Rectangle',icon:'▭',hint:'Drag a rectangle.'},
+  {id:'circle',label:'Circle',icon:'○',hint:'Click centre, drag radius.'},
+  {id:'polygon',label:'Polygon',icon:'⬠',hint:'Click points, double-click to close.'},
+  {id:'arc',label:'Arc',icon:'◠',hint:'Centre, start point, end point.'},
+  {id:'bezier',label:'Bezier',icon:'∿',hint:'Click anchor points.'},
+  {id:'freehand',label:'Freehand',icon:'✎',hint:'Draw freely.'},
+  {id:'text',label:'Text',icon:'T',hint:'Click where text goes, then type in Properties.'},
+  {id:'dimension',label:'Dimension',icon:'↔',hint:'Click two points to dimension.'},
+  {id:'leader',label:'Leader',icon:'➤',hint:'Click points, then add label in Properties.'},
+  {id:'hatch',label:'Hatch',icon:'▦',hint:'Click points of a closed region to hatch.'},
+  {id:'measure',label:'Measure',icon:'📏',hint:'Click two points to measure the distance (no shape is drawn).'},
+];
+
+export default function VectorStudio({project, update, updateLive, pushUndo, commitLive, mode, notify, onOpenTrace}: Props){
+  const tr=useT();
+  const live = updateLive || update;
+  const svgRef=useRef<SVGSVGElement>(null);
+  const [tool,setTool]=useState<Tool>('select');
+  const [selIds,setSelIds]=useState<string[]>([]);
+  const selId=selIds[0]||null;
+  const setSelId=(id:string|null)=>setSelIds(id?[id]:[]);
+  const [activeLayer,setActiveLayer]=useState('walls');
+  const [view,setView]=useState({x:40,y:40,k:0.6}); // world->screen handled via viewBox approach below
+  const [draft,setDraft]=useState<Shape|null>(null);
+  const [draftPts,setDraftPts]=useState<Vec[]>([]);
+  const [cursor,setCursor]=useState<Vec>({x:0,y:0});
+  const [snapKind,setSnapKind]=useState('');
+  const [snap,setSnap]=useState({grid:100, endpoint:true, midpoint:true, center:true, intersection:true, perpendicular:true, tangent:true});
+  const [showGrid,setShowGrid]=useState(true);
+  const [stroke,setStroke]=useState('#111827'); const [weight,setWeight]=useState(0.5); const [dashName,setDashName]=useState('Continuous');
+  const [fill,setFill]=useState('none');
+  const [hatchPat,setHatchPat]=useState('hatch-concrete');
+  const [angleLock,setAngleLock]=useState<'off'|'hv'|'45'>('off');
+  const [typedDist,setTypedDist]=useState('');
+  const [arrN,setArrN]=useState(3); const [arrDx,setArrDx]=useState(500);
+  const [numPt,setNumPt]=useState({x:'0',y:'0'});
+  const [favTools,setFavTools]=useState<string[]>(()=>{ try{ return JSON.parse(localStorage.getItem('arqora:fav-tools')||'[]'); }catch{ return []; } });
+  const toggleFav=(id:string)=>{ setFavTools(prev=>{ const next=prev.includes(id)? prev.filter(x=>x!==id):[...prev,id]; try{localStorage.setItem('arqora:fav-tools',JSON.stringify(next));}catch{} return next; }); };
+  const [ctxMenu,setCtxMenu]=useState<{x:number;y:number;id:string}|null>(null);
+  const pointersRef=useRef(new Map<number,{x:number;y:number}>());
+  const pinchRef=useRef<{d:number;cx:number;cy:number}|null>(null);
+  const longPressRef=useRef<any>(null);
+  const dragRef=useRef<{mode:string; start:Vec; orig:Shape|null; origAll?:Record<string,Shape>; nodeIdx:number; shapeId:string; selIds?:string[]}|null>(null);
+  const fileRef=useRef<HTMLInputElement>(null);
+  const clipboardRef=useRef<Shape[]>([]);
+  const dxfRef=useRef<HTMLInputElement>(null);
+
+  const visibleShapes=useMemo(()=> project.shapes.filter(s=>{ const l=project.layers.find(x=>x.id===s.layerId); return !l||l.visible; }),[project.shapes,project.layers]);
+  // Auto-fit view to the drawing when a project is opened (demo/traced/DXF imports can be far from origin)
+  const fittedForRef=useRef<string>('');
+  useEffect(()=>{ if(fittedForRef.current===project.id) return; fittedForRef.current=project.id;
+    const pts=project.shapes.flatMap(sh=>sh.points); if(pts.length<2) return;
+    const b=bbox(pts); const w=Math.max(200,b.x2-b.x1), h=Math.max(200,b.y2-b.y1);
+    const k=Math.max(0.02,Math.min(2.5, Math.min(1500/w, 920/h)));
+    setView({x:b.x1-w*0.06, y:b.y1-h*0.06, k});
+  },[project.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sel=project.shapes.find(s=>s.id===selId)||null;
+
+  const toWorld=useCallback((e:{clientX:number;clientY:number}):Vec=>{
+    const svg=svgRef.current; if(!svg) return {x:0,y:0};
+    const rect=svg.getBoundingClientRect(); const pt=svg.createSVGPoint(); pt.x=e.clientX; pt.y=e.clientY;
+    const loc=pt.matrixTransform(svg.getScreenCTM()?.inverse()); return {x:loc.x,y:loc.y};
+  },[]);
+
+  const snapped=useCallback((p:Vec)=>{ let r=snapPoint(p, project.shapes,{grid: snap.grid, endpoint:snap.endpoint,midpoint:snap.midpoint,center:snap.center,intersection:snap.intersection,perpendicular:snap.perpendicular,tangent:snap.tangent}, draft?.id); let out=r.p;
+    if(angleLock!=='off' && draftPts.length){ const base=draftPts[draftPts.length-1]; const dx=out.x-base.x, dy=out.y-base.y;
+      if(angleLock==='hv'){ out = Math.abs(dx)>=Math.abs(dy)? {x:out.x,y:base.y}:{x:base.x,y:out.y}; }
+      else { const ang=Math.round(Math.atan2(dy,dx)/(Math.PI/4))*(Math.PI/4); const len=Math.hypot(dx,dy); out={x:base.x+Math.cos(ang)*len, y:base.y+Math.sin(ang)*len};
+        if(Math.abs(Math.cos(ang))<0.01) out.x=base.x; if(Math.abs(Math.sin(ang))<0.01) out.y=base.y; }
+      r={p:out, kind:(r.kind||'')+' angle'};
+    }
+    setSnapKind(r.kind); return out; },[project.shapes,snap,draft,draftPts,angleLock]);
+
+  const commitShape=(s:Shape)=>{ update(p=>{ const np={...p, shapes:[...p.shapes,s]}; return np; }); setSelId(s.id); };
+
+  const scaleDen = parseFloat((project.scale||'1:50').split(':')[1]||'50')||50;
+  const feedPoint=(pt:Vec)=>{
+    const base={layerId:activeLayer, stroke, strokeWidthMm: project.layers.find(l=>l.id===activeLayer)?.strokeWidthMm||weight, fill, dash:DASHES[dashName]||''};
+    if(tool==='line'&&draftPts.length===1){ commitShape(makeShape({...base,kind:'line',name:'Line '+(project.shapes.length+1),points:[draftPts[0],pt]})); setDraftPts([]); }
+    else if(tool==='rect'&&draftPts.length===1){ commitShape(makeShape({...base,kind:'rect',name:'Rectangle',points:[draftPts[0],pt]})); setDraftPts([]); }
+    else if(tool==='circle'&&draftPts.length===1){ commitShape(makeShape({...base,kind:'circle',name:'Circle',points:[draftPts[0],{x:dist(draftPts[0],pt),y:0}]})); setDraftPts([]); }
+    else if(tool==='dimension'&&draftPts.length===1){ const len=dist(draftPts[0],pt); commitShape(makeShape({...base,kind:'dimension',layerId:'dimensions',name:'Dimension',points:[draftPts[0],pt],text:String(Math.round(len)),stroke:'#b45309'})); setDraftPts([]); }
+    else if(tool==='measure'&&draftPts.length===1){ notify('Distance: '+dist(draftPts[0],pt).toFixed(0)+' mm ('+(dist(draftPts[0],pt)/1000).toFixed(3)+' m)'); setDraftPts([]); }
+    else setDraftPts(prev=>[...prev,pt]);
+  };
+  const onDown=(e:React.PointerEvent)=>{
+    pointersRef.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pointersRef.current.size===2){ const pts=[...pointersRef.current.values()]; pinchRef.current={d:Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y),cx:(pts[0].x+pts[1].x)/2,cy:(pts[0].y+pts[1].y)/2}; dragRef.current=null; return; }
+    if(pointersRef.current.size>1) return;
+    svgRef.current?.setPointerCapture(e.pointerId);
+    if(longPressRef.current) clearTimeout(longPressRef.current);
+    if(tool==='select'||tool==='node'){ const sx=e.clientX, sy=e.clientY; longPressRef.current=setTimeout(()=>{ const w0=toWorld({clientX:sx,clientY:sy}); for(let i2=project.shapes.length-1;i2>=0;i2--){ if(hitTest(project.shapes[i2],w0,10/view.k)){ setSelId(project.shapes[i2].id); const r=svgRef.current?.getBoundingClientRect(); setCtxMenu({x:sx-(r?.left||0),y:sy-(r?.top||0),id:project.shapes[i2].id}); break; } } },650); }
+    const raw=toWorld(e); const p=snapped(raw); setCursor(p);
+    if(tool==='pan'){ dragRef.current={mode:'pan',start:raw,orig:null,nodeIdx:-1,shapeId:''}; return; }
+    if(tool==='select'||tool==='node'){ pushUndo?.('move shape');
+      // node hit first
+      if(tool==='node'&&selId){ const s=project.shapes.find(x=>x.id===selId); if(s){ const idx=s.points.findIndex(q=>dist(q,raw)<14/view.k*0.6+6); if(idx>=0){ dragRef.current={mode:'node',start:p,orig:JSON.parse(JSON.stringify(s)),nodeIdx:idx,shapeId:s.id}; return; }
+        // click near a segment -> insert a new node there
+        let bestSeg=-1,bestD=1e9; let bestPt:Vec=p; for(let i=0;i<s.points.length-1;i++){ const a=s.points[i],b=s.points[i+1]; const dx=b.x-a.x,dy=b.y-a.y; const l2=dx*dx+dy*dy; if(!l2) continue; const t=Math.max(0,Math.min(1,((raw.x-a.x)*dx+(raw.y-a.y)*dy)/l2)); const foot={x:a.x+t*dx,y:a.y+t*dy}; const d=dist(raw,foot); if(d<bestD){bestD=d;bestSeg=i;bestPt=foot;} }
+        if(bestSeg>=0&&bestD<12/view.k+4){ update(pr=>({...pr,shapes:pr.shapes.map(x=>x.id===s.id?{...x,points:[...x.points.slice(0,bestSeg+1),bestPt,...x.points.slice(bestSeg+1)]}:x)})); notify('Node added on the segment. Drag it to reshape.'); return; }
+      } }
+      for(let i=project.shapes.length-1;i>=0;i--){ const s=project.shapes[i]; const layer=project.layers.find(l=>l.id===s.layerId); if(layer?.locked) continue; if(hitTest(s,p,10/view.k)){
+        const nextIds = e.shiftKey ? (selIds.includes(s.id)? selIds.filter(x=>x!==s.id): [...selIds,s.id]) : (s.groupId? project.shapes.filter(x=>x.groupId===s.groupId).map(x=>x.id):[s.id]);
+        setSelIds(nextIds);
+        dragRef.current={mode:'move',start:p,orig:JSON.parse(JSON.stringify(s)),origAll:Object.fromEntries(project.shapes.filter(x=>nextIds.includes(x.id)).map(x=>[x.id,JSON.parse(JSON.stringify(x))])),nodeIdx:-1,shapeId:s.id,selIds:nextIds}; return; } }
+      setSelIds([]); setDraftPts([]); return;
+    }
+    // drawing tools
+    const base={layerId:activeLayer, stroke, strokeWidthMm: project.layers.find(l=>l.id===activeLayer)?.strokeWidthMm||weight, fill, dash:DASHES[dashName]||''};
+    switch(tool){
+      case 'line': if(draftPts.length===0) setDraftPts([p]); else { commitShape(makeShape({...base,kind:'line',name:`Line ${project.shapes.length+1}`,points:[draftPts[0],p]})); setDraftPts([]); } break;
+      case 'rect': if(draftPts.length===0) setDraftPts([p]); else { commitShape(makeShape({...base,kind:'rect',name:'Rectangle',points:[draftPts[0],p]})); setDraftPts([]); } break;
+      case 'circle': if(draftPts.length===0) setDraftPts([p]); else { const r=dist(draftPts[0],p); commitShape(makeShape({...base,kind:'circle',name:'Circle',points:[draftPts[0],{x:r,y:0}]})); setDraftPts([]); } break;
+      case 'measure' as any: if(draftPts.length===0) setDraftPts([p]); else { const len=dist(draftPts[0],p); notify(`Distance: ${len.toFixed(0)} mm (${(len/1000).toFixed(3)} m · ${(len/25.4/12).toFixed(2)} ft)`); setDraftPts([]); } break;
+      case 'dimension': if(draftPts.length===0) setDraftPts([p]); else { const len=dist(draftPts[0],p); commitShape(makeShape({...base,kind:'dimension',layerId:'dimensions',name:'Dimension',points:[draftPts[0],p],text:`${len.toFixed(0)}`,stroke:'#b45309'})); setDraftPts([]); } break;
+      case 'text': { const s=makeShape({...base,kind:'text',layerId:'text',name:'Text',points:[p,{x:p.x+80,y:p.y}],text:'New text'}); commitShape(s); } break;
+      case 'hatch': {
+        if(draftPts.length===0){ const tgt=findHatchTarget(project.shapes,p); if(tgt){ const pat=`url(#${hatchPat})`; update(pr=>({...pr,shapes:pr.shapes.map(x=>x.id===tgt.id?{...x,kind:'hatch' as const,fill:pat}:x)})); setSelId(tgt.id); notify(`Hatched “${tgt.name}” with ${hatchPat.replace('hatch-','')} pattern. Click inside another closed shape to hatch it too.`); break; } }
+        setDraftPts(prev=>[...prev,p]); break; }
+      case 'polyline': case 'polygon': case 'bezier': case 'leader': setDraftPts(prev=>[...prev,p]); break;
+      case 'arc': { const np=[...draftPts,p]; setDraftPts(np); if(np.length===3){ const c=np[0],r=dist(c,np[1]); commitShape(makeShape({...base,kind:'arc',name:'Arc',points:[c,{x:r,y:0},np[1],np[2]]})); setDraftPts([]); } } break;
+      case 'freehand': { dragRef.current={mode:'freehand',start:p,orig:null,nodeIdx:-1,shapeId:''}; setDraftPts([p]); } break;
+    }
+  };
+  const onMove=(e:React.PointerEvent)=>{
+    if(pointersRef.current.has(e.pointerId)) pointersRef.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pointersRef.current.size>=2&&pinchRef.current){ const pts=[...pointersRef.current.values()]; const d=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y); const cx=(pts[0].x+pts[1].x)/2, cy=(pts[0].y+pts[1].y)/2; const pr=pinchRef.current; if(pr.d>0&&d>0){ const svg=svgRef.current; const rect=svg?.getBoundingClientRect(); const scale=(rect? rect.width/ (1600/Math.max(0.05,view.k)) : 1); setView(v=>{ const nk=Math.max(0.05,Math.min(8,v.k*(d/pr.d))); return {x:v.x+(cx-pr.cx)/Math.max(0.05,v.k)*0.6, y:v.y+(cy-pr.cy)/Math.max(0.05,v.k)*0.6, k:nk}; }); } pinchRef.current={d,cx,cy}; return; }
+    const raw=toWorld(e); const p=snapped(raw); setCursor(p);
+    const drag=dragRef.current;
+    if(drag?.mode==='pan'){ setView(v=>({...v,x:v.x+(raw.x-drag.start.x),y:v.y+(raw.y-drag.start.y)})); drag.start=raw; return; }
+    if(drag?.mode==='move'&&drag.orig){ const dx=p.x-drag.start.x, dy=p.y-drag.start.y; const ids=drag.selIds&&drag.selIds.length?drag.selIds:[drag.shapeId]; live(pr=>({...pr,shapes:pr.shapes.map(s=>{ if(!ids.includes(s.id)) return s; const o=drag.origAll?.[s.id]||drag.orig!; return {...s,points:o.points.map(q=>({x:q.x+dx,y:q.y+dy}))}; })})); return; }
+    if(drag?.mode==='node'&&drag.orig){ live(pr=>({...pr,shapes:pr.shapes.map(s=>{ if(s.id!==drag.shapeId) return s; const pts=s.points.map((q,i)=> i===drag.nodeIdx? {...p}:q); return {...s,points:pts}; })})); return; }
+    if(drag?.mode==='freehand'){ setDraftPts(prev=> prev.length===0||dist(prev[prev.length-1],p)>2? [...prev,p]:prev); return; }
+  };
+  const onUp=(e:React.PointerEvent)=>{
+    if(longPressRef.current) clearTimeout(longPressRef.current);
+    pointersRef.current.delete(e.pointerId); if(pointersRef.current.size<2) pinchRef.current=null;
+    const drag=dragRef.current; dragRef.current=null; if(drag?.mode==='move'||drag?.mode==='node') commitLive?.('move shape');
+    if(drag?.mode==='freehand'&&draftPts.length>3){ const base={layerId:activeLayer,stroke,strokeWidthMm:weight,fill:'none',dash:''}; commitShape(makeShape({...base,kind:'path',name:'Freehand',points:douglasPeucker(draftPts,1)})); }
+    setDraftPts(prev=> drag?.mode==='freehand'? []:prev);
+  };
+  const onDouble=()=>{ if(tool==='node'&&sel){ const idx=sel.points.findIndex(q=>dist(q,cursor)<16/Math.max(0.2,view.k)); if(idx>=0&&sel.points.length>2){ mutateSel(x=>({...x,points:x.points.filter((_,i)=>i!==idx)})); notify('Node deleted. Undo to restore.'); return; } }
+    if(['polyline','polygon','bezier','leader','hatch'].includes(tool)&&draftPts.length>=2){ const base={layerId:activeLayer,stroke,strokeWidthMm:weight,fill: tool==='hatch'?`url(#${hatchPat})`:(tool==='polygon'?fill:'none'),dash:DASHES[dashName]||''}; const kind= tool==='polygon'?'polygon': tool==='hatch'?'hatch': tool==='leader'?'leader':'polyline'; if(tool==='bezier'){ commitShape(makeShape({...base,kind:'path',name:'Bezier path',points:draftPts})); } else commitShape(makeShape({...base,kind:kind as any,name:kind,points:draftPts,text: tool==='leader'?'Note':undefined})); setDraftPts([]); } };
+  const onWheel=(e:React.WheelEvent)=>{ const f=e.deltaY<0?1.12:0.89; setView(v=>({x:v.x* f,y:v.y*f,k:Math.max(0.05,Math.min(8,v.k*f))})); };
+
+  const mutateSel=(fn:(s:Shape)=>Shape)=>{ if(!selIds.length) return; update(p=>({...p,shapes:p.shapes.map(s=>selIds.includes(s.id)?fn(s):s)})); };
+  const delSel=()=>{ if(!selIds.length) return; const n=selIds.length; update(p=>({...p,shapes:p.shapes.filter(s=>!selIds.includes(s.id))})); setSelIds([]); notify(`${n} shape(s) deleted. Undo to restore.`); };
+  const dupSel=()=>{ if(!selIds.length) return; const srcs=project.shapes.filter(x=>selIds.includes(x.id)); const copies=srcs.map(x=>makeShape({...x,id:uid(),name:x.name+' copy',points:x.points.map(q=>({x:q.x+100,y:q.y+100}))})); update(p=>({...p,shapes:[...p.shapes,...copies]})); setSelIds(copies.map(c=>c.id)); notify(`Duplicated ${copies.length} shape(s).`); };
+  const copySel=()=>{ if(!selIds.length) return notify('Select a shape first (Shift-click adds more).'); clipboardRef.current=JSON.parse(JSON.stringify(project.shapes.filter(x=>selIds.includes(x.id)))); notify(`Copied ${clipboardRef.current.length} shape(s) — Ctrl+V or Paste to place them.`); };
+  const pasteSel=()=>{ if(!clipboardRef.current.length) return notify('Clipboard is empty — Copy something first.'); const pasted=cloneShapesWithOffset(clipboardRef.current,150,150,uid); update(pr=>({...pr,shapes:[...pr.shapes,...pasted]})); setSelIds(pasted.map(x=>x.id)); notify(`Pasted ${pasted.length} shape(s). Drag to position.`); };
+  const groupSel=()=>{ if(selIds.length<2) return notify('Select at least 2 shapes (Shift-click adds shapes) to group them.'); const gid=uid(); update(p=>({...p,shapes:p.shapes.map(x=>selIds.includes(x.id)?{...x,groupId:gid}:x)})); notify('Grouped — clicking any one now selects the whole group.'); };
+  const ungroupSel=()=>{ update(p=>({...p,shapes:p.shapes.map(x=>selIds.includes(x.id)?{...x,groupId:undefined}:x)})); notify('Ungrouped.'); };
+  const transformSel=(kind:string)=>{ if(!sel) return; const b=bbox(sel.points); const c={x:(b.x1+b.x2)/2,y:(b.y1+b.y2)/2};
+    if(kind==='rotate') mutateSel(s=>({...s,points:rotatePts(s.points,15,c)}));
+    if(kind==='mirrorV') mutateSel(s=>({...s,points:mirrorPts(s.points,'v',c)}));
+    if(kind==='mirrorH') mutateSel(s=>({...s,points:mirrorPts(s.points,'h',c)}));
+    if(kind==='scale') mutateSel(s=>({...s,points:scalePts(s.points,1.25,c)}));
+    if(kind==='offset') mutateSel(s=>({...s,points:offsetPolyline(s.points,100)}));
+    if(kind==='simplify'){ (async()=>{ const w=await simplifyPointsWasm(sel.points,3); mutateSel(x=>({...x,points: w&&w.length>=2? w : douglasPeucker(sel.points,3)})); notify(w?`Simplified with Rust/WASM kernel (${sel.points.length} → ${w.length} points).`:'Simplified (TypeScript fallback — WASM unavailable here).'); })(); }
+    if(kind==='join') notify('Join: select a polyline and use Node tool to extend points, or draw a new polyline over the gap.');
+  };
+  const trimSel=()=>{ if(!sel) return; const others=project.shapes.filter(o=>o.id!==sel.id).map(o=>o.points); const cut=trimPath(sel.points,others); if(!cut) return notify('Trim: no crossing line found — draw another shape crossing this one, then Trim. Nothing changed.'); mutateSel(x=>({...x,points:cut})); notify('Trimmed at the crossing line. Undo to restore.'); };
+  const extendSel=()=>{ if(!sel) return; const others=project.shapes.filter(o=>o.id!==sel.id).map(o=>o.points); const ext=extendPath(sel.points,others); if(!ext) return notify('Extend: the last segment direction does not meet another shape. Nothing changed.'); mutateSel(x=>({...x,points:ext})); notify('Extended to the next line. Undo to restore.'); };
+  const joinSel=()=>{ const ids=selIds.length>=2? selIds: project.shapes.filter(x=>x.id!==sel?.id).slice(0,1).map(x=>x.id); const a=project.shapes.find(x=>x.id===selIds[0]); const b=project.shapes.find(x=>x.id===(selIds[1]||ids[0])); if(!a||!b||a.id===b.id) return notify('Join: select the path plus one more shape (Shift-click), then Join.'); const merged=joinPaths(a.points,b.points); if(!merged) return notify('Join needs two open paths with at least 2 points each.'); update(p=>({...p,shapes:[...p.shapes.filter(x=>x.id!==a.id&&x.id!==b.id), makeShape({...a,id:uid(),name:a.name+' joined',points:merged})]})); setSelIds([]); notify('Paths joined at their closest ends. Undo to restore.'); };
+  const splitSel=()=>{ if(!sel) return; const parts=splitPath(sel.points); if(!parts) return notify('Split needs a path with at least 4 points.'); const s1=makeShape({...sel,id:uid(),name:sel.name+' A',points:parts[0]}); const s2=makeShape({...sel,id:uid(),name:sel.name+' B',points:parts[1]}); update(p=>({...p,shapes:[...p.shapes.filter(x=>x.id!==sel.id),s1,s2]})); setSelIds([s1.id,s2.id]); notify('Path split into two at its middle point.'); };
+  const ringOf=(sh:Shape): [number,number][][]|null=>{
+    const pts = sh.kind==='rect' ? (()=>{ const b=bbox(sh.points); return [[b.x1,b.y1],[b.x2,b.y1],[b.x2,b.y2],[b.x1,b.y2]] as [number,number][]; })()
+      : (sh.kind==='polygon'||sh.kind==='hatch'||sh.kind==='path') && sh.points.length>=3 ? sh.points.map(q=>[q.x,q.y] as [number,number]) : null;
+    if(!pts) return null;
+    const ring=[...pts, pts[0]] as [number,number][];
+    return [ring];
+  };
+  const booleanOp=async(op:string)=>{
+    if(!sel) return notify('Select a closed shape (rectangle/polygon) first.');
+    const A=ringOf(sel); if(!A) return notify('Boolean needs a closed shape — rectangles, polygons and hatched regions work. Circles/lines do not.');
+    const bb=bbox(sel.points);
+    const other=project.shapes.find(o=>{ if(o.id===sel.id) return false; const R=ringOf(o); if(!R) return false; const ob=bbox(o.points); return !(ob.x2<bb.x1||ob.x1>bb.x2||ob.y2<bb.y1||ob.y1>bb.y2); });
+    if(!other) return notify('No other closed shape overlaps the selected one. Draw a second rectangle/polygon overlapping it, then try again — nothing was changed.');
+    const B=ringOf(other)!;
+    try{
+      const pc:any=(await import('polygon-clipping')).default;
+      const fn = op==='union'? pc.union : op==='intersect'? pc.intersection : pc.difference;
+      const res:any = op==='subtract'? fn(A,B) : fn(A,B);
+      if(!res||!res.length) return notify(`Boolean ${op} produced no area (shapes may only touch at an edge). Originals kept.`);
+      const newShapes=res.flatMap((poly:any,pi:number)=> poly.map((ring:any,ri:number)=> makeShape({kind:'polygon',layerId:sel.layerId,name:`${op} ${pi+1}.${ri+1}`,points:ring.slice(0,-1).map(([x,y]:[number,number])=>({x,y})),stroke:sel.stroke,strokeWidthMm:sel.strokeWidthMm,fill:sel.fill==='none'?'#e2e8f0':sel.fill}))).filter((x:any)=>x.points.length>=3);
+      update(p=>({...p,shapes:[...p.shapes.filter(x=>x.id!==sel.id&&x.id!==other.id),...newShapes]}));
+      setSelId(newShapes[0]?.id||null);
+      notify(`Boolean ${op} applied: “${sel.name}” ${op} “${other.name}” → ${newShapes.length} shape(s). Undo to restore.`); 
+    }catch(e:any){ notify(`Boolean failed (${e?.message||'invalid/self-intersecting polygon'}). Originals kept — simplify the shapes and retry.`); }
+  };
+
+  const onKey=(e:React.KeyboardEvent)=>{ const typing=e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.target instanceof HTMLSelectElement;
+    if(!typing && draftPts.length && /^[0-9.]$/.test(e.key)){ setTypedDist(v=>v+e.key); return; }
+    if(!typing && e.key==='Enter' && typedDist){ const v=parseFloat(typedDist); setTypedDist(''); if(isFinite(v)&&v>0&&draftPts.length){ const base=draftPts[draftPts.length-1]; let dx=cursor.x-base.x, dy=cursor.y-base.y; const l=Math.hypot(dx,dy); if(l<1e-6){dx=1;dy=0;}else{dx/=l;dy/=l;} feedPoint({x:base.x+dx*v,y:base.y+dy*v}); notify('Point placed at '+v+' mm (typed distance).'); } return; }
+    if(e.key==='Backspace'&&typedDist&&!typing){ setTypedDist(v=>v.slice(0,-1)); return; }
+    if((e.key==='Delete'||e.key==='Backspace')&&sel && !typing){ e.preventDefault(); delSel(); } if(e.key==='Enter') onDouble(); if(e.key==='Escape'){ setDraftPts([]); setTypedDist(''); setSelId(null);} };
+
+  const importSvg=async(f:File)=>{ const text=await f.text(); const {paths}=parseSvg(text); if(!paths.length) return notify('No supported paths found in that SVG.'); update(p=>({...p,shapes:[...p.shapes,...paths.map((x,i)=>makeShape({kind:'polyline',layerId:'walls',name:`Imported ${i+1}`,points:x.points}))]})); notify(`Imported ${paths.length} path(s) from SVG.`); };
+  const importDxf=async(f:File)=>{ try{ const text=await f.text(); if(!text.includes('ENTITIES')) return notify('That does not look like an ASCII DXF (binary DXF is not supported). Save/export as ASCII DXF from your CAD.'); const res=parseDxf(text); if(!res.shapes.length) return notify('No supported entities found in that DXF.'); const capped=res.shapes.slice(0,2000); const unitNote=res.insunits===1? ' Inches converted to mm (×25.4).': res.insunits===4? ' Units mm.':' Units unspecified — assumed mm.'; update(p=>({...p,shapes:[...p.shapes,...capped.map((d,i)=>makeShape({kind:d.kind as any,layerId:'walls',name:`DXF ${d.kind} ${i+1}`,points:d.points,text:d.text,fill:d.kind==='polygon'?'none':'none'}))]})); notify(`Imported ${capped.length} DXF entit${capped.length===1?'y':'ies'} (skipped ${res.skipped}).${unitNote} DXF Y-up was flipped to drawing Y-down.`); }catch(e:any){ notify(`DXF import failed: ${e?.message||e}`); } };
+  const exportSvg=()=>{ const svg=shapesToSvg(visibleShapes,2000,1400,project.name); const b=new Blob([svg],{type:'image/svg+xml'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=`${project.name.replace(/\s+/g,'-')}.svg`; a.click(); };
+
+  // hatch defs for fill preview
+  const hatchUrl = (s:Shape)=> s.fill && s.fill.startsWith('url(#') ? s.fill : (s.kind==='hatch' ? 'url(#hatch-concrete)' : s.fill);
+
+  const previewDraft: Shape|null = draftPts.length>1 ? makeShape({kind: tool==='hatch'?'hatch': tool==='polygon'?'polygon':'polyline', points:[...draftPts,cursor], stroke:'#f59e0b', strokeWidthMm:0.5, layerId:activeLayer}) : null;
+
+  const vbW=1600/view.k, vbH=1000/view.k;
+
+  return (
+    <div tabIndex={0} onKeyDown={onKey} aria-label="Vector studio canvas">
+      <div className="toolbar no-print" role="toolbar" aria-label="Drawing tools">
+        {TOOLS.filter(t=> mode==='advanced' || ['select','pan','node','line','polyline','rect','circle','polygon','freehand','text','dimension'].includes(t.id) || mode!=='beginner').map(t=>(
+          <span key={t.id} style={{display:'inline-flex',gap:2}}><button className={`icon-btn ${tool===t.id?'active':''}`} title={`${t.label} — ${t.hint}`} aria-pressed={tool===t.id} onClick={()=>{ setTool(t.id); setDraftPts([]); try{ navigator.vibrate?.(8); }catch{} }}>{t.icon} {tr('tool.'+t.id)}</button><button className="icon-btn" style={{padding:'7px 8px'}} aria-label={`Favourite ${t.label}`} aria-pressed={favTools.includes(t.id)} title={favTools.includes(t.id)?'Remove from favourites':'Add to favourites ★'} onClick={()=>toggleFav(t.id)}>{favTools.includes(t.id)?'★':'☆'}</button></span>
+        ))}
+        <span className="spacer"/>
+        <label style={{margin:0}}>Layer
+          <select aria-label="Active layer" value={activeLayer} onChange={e=>setActiveLayer(e.target.value)} style={{width:140,marginLeft:6}}>{project.layers.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select>
+        </label>
+        <label style={{margin:0}}>Weight
+          <select aria-label="Line weight" value={weight} onChange={e=>setWeight(+e.target.value)} style={{width:90,marginLeft:6}}>{LINE_WEIGHTS.map(w=><option key={w} value={w}>{w} mm</option>)}</select>
+        </label>
+        <input aria-label="Stroke colour" type="color" value={stroke} onChange={e=>setStroke(e.target.value)} style={{width:44,padding:2}}/>
+        <select aria-label="Drawing scale" value={project.scale} onChange={e=>update(p=>({...p,scale:e.target.value}))} style={{width:92}} title="Drawing scale (paper = real / denominator)">{['1:1','1:2','1:5','1:10','1:20','1:50','1:100','1:200','1:500'].map(sc=><option key={sc}>{sc}</option>)}</select>
+        <select aria-label="Angle lock" value={angleLock} onChange={e=>setAngleLock(e.target.value as any)} style={{width:120}} title="Lock angles to horizontal/vertical or 45 degrees from the last point"><option value="off">Angle: free</option><option value="hv">Angle: H/V lock</option><option value="45">Angle: 45° lock</option></select>
+        <span className="row" style={{gap:4}} role="group" aria-label="Numeric coordinate entry">
+          <input aria-label="Point X in millimetres" type="number" placeholder="X mm" value={numPt.x} onChange={e=>setNumPt(s2=>({...s2,x:e.target.value}))} style={{width:86}}/>
+          <input aria-label="Point Y in millimetres" type="number" placeholder="Y mm" value={numPt.y} onChange={e=>setNumPt(s2=>({...s2,y:e.target.value}))} style={{width:86}}/>
+          <button className="btn small secondary" onClick={()=>{ const x=parseFloat(numPt.x), y=parseFloat(numPt.y); if(!isFinite(x)||!isFinite(y)) return notify('Enter X and Y numbers first.'); const pt={x,y}; setCursor(pt); if(selIds.length&&tool==='select'){ const sel0=project.shapes.find(z=>z.id===selIds[0]); if(sel0){ const b=bbox(sel0.points); const dx=pt.x-(b.x1+b.x2)/2, dy=pt.y-(b.y1+b.y2)/2; update(pr=>({...pr,shapes:pr.shapes.map(z=>selIds.includes(z.id)?{...z,points:z.points.map(q=>({x:q.x+dx,y:q.y+dy}))}:z)})); notify('Selection moved to that centre point.'); return; } } setDraftPts(prev=>[...prev,pt]); notify(`Point (${x}, ${y}) set — click the next point visually to finish the shape.`); }}>Set point / move here</button>
+        </span>
+        <select aria-label="Line pattern" value={dashName} onChange={e=>setDashName(e.target.value)} style={{width:120}}>{Object.keys(DASHES).map(d=><option key={d}>{d}</option>)}</select>
+        {tool==='hatch' && <select aria-label="Hatch pattern for flood pick" value={hatchPat} onChange={e=>setHatchPat(e.target.value)} style={{width:150}} title="Click inside a closed shape to flood-fill it with this pattern">
+          {['hatch-brick','hatch-concrete','hatch-earth','hatch-timber','hatch-glass','hatch-stone','hatch-insulation'].map(hp=><option key={hp} value={hp}>{hp.replace('hatch-','')}</option>)}</select>}
+      </div>
+{favTools.length>0 && <div className="row wrap no-print" style={{marginBottom:8}} aria-label="Favourite tools"><strong className="muted small">★ Favourites:</strong>{favTools.map(fid=>{ const ft=TOOLS.find(x=>x.id===fid); if(!ft) return null; return <button key={fid} className={`btn small ${tool===fid?'':'secondary'}`} onClick={()=>setTool(ft.id)}>{ft.icon} {tr('tool.'+ft.id)}</button>; })}</div>}
+      <p className="muted" role="status">{TOOLS.find(t=>t.id===tool)?.hint} {snapKind?`· Snapped: ${snapKind}`:''} · Cursor {cursor.x.toFixed(0)}, {cursor.y.toFixed(0)} mm · Scroll to zoom, right-drag / Pan tool to move.</p>
+
+      <div style={{display:'grid',gridTemplateColumns:'1fr 300px',gap:14}} className="vec-grid">
+        <div className="canvas-wrap">
+          <svg ref={svgRef} viewBox={`${view.x} ${view.y} ${vbW} ${vbH}`} width="100%" height={560} style={{background:'var(--surface)',cursor: tool==='pan'?'grab':'crosshair',height:'min(560px,58dvh)'}}
+            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onDoubleClick={onDouble} onWheel={onWheel} onContextMenu={e=>{ e.preventDefault(); const w=toWorld(e); for(let i=project.shapes.length-1;i>=0;i--){ if(hitTest(project.shapes[i],w,10/view.k)){ setSelId(project.shapes[i].id); const r=svgRef.current?.getBoundingClientRect(); setCtxMenu({x:e.clientX-(r?.left||0),y:e.clientY-(r?.top||0),id:project.shapes[i].id}); return; } } setCtxMenu(null); }} role="img" aria-label="Drawing canvas">
+            <defs>
+              <pattern id="gridp" width="100" height="100" patternUnits="userSpaceOnUse"><path d="M100 0H0V100" fill="none" stroke="#e2e8f0" strokeWidth="1"/></pattern>
+              <pattern id="hatch-brick" width="40" height="20" patternUnits="userSpaceOnUse"><path d="M0 10H40 M20 0V10 M0 20V10 M40 10V20" stroke="#374151" strokeWidth="1" fill="none"/></pattern>
+              <pattern id="hatch-concrete" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M0 0L16 16 M16 0L0 16" stroke="#6b7280" strokeWidth="1"/></pattern>
+              <pattern id="hatch-earth" width="24" height="16" patternUnits="userSpaceOnUse"><path d="M0 16L6 4L12 16L18 4L24 16" stroke="#92400e" strokeWidth="1" fill="none"/></pattern>
+              <pattern id="hatch-timber" width="20" height="12" patternUnits="userSpaceOnUse"><path d="M0 6H20 M0 12H20" stroke="#b45309" strokeWidth="1"/></pattern>
+              <pattern id="hatch-glass" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M0 16L16 0" stroke="#2563eb" strokeWidth="1"/></pattern>
+              <pattern id="hatch-stone" width="28" height="20" patternUnits="userSpaceOnUse"><path d="M0 10L10 0L20 10L28 2 M0 20L8 12L18 20" stroke="#4b5563" strokeWidth="1" fill="none"/></pattern>
+              <pattern id="hatch-insulation" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M2 10Q7 2 12 10Q17 18 18 10" stroke="#7c3aed" strokeWidth="1" fill="none"/></pattern>
+            </defs>
+            {showGrid && <rect x={view.x-500} y={view.y-500} width={vbW+1000} height={vbH+1000} fill="url(#gridp)"/>}
+            {visibleShapes.map(s=>{
+              const b=bbox(s.points); const isSel=selIds.includes(s.id);
+              const effFill = s.kind==='hatch' ? (s.fill && s.fill!=='none'? s.fill:'url(#hatch-concrete)') : s.fill;
+              const renderShape={...s, fill:effFill};
+              return <g key={s.id}>
+                <g dangerouslySetInnerHTML={{__html: shapeToSvg(renderShape,1/view.k*1.6)}} />
+                {isSel && <rect x={b.x1-15} y={b.y1-15} width={Math.max(20,b.x2-b.x1+30)} height={Math.max(20,b.y2-b.y1+30)} fill="none" stroke="#B4552D" strokeWidth={2/view.k} strokeDasharray="8 4"/>}
+                {isSel && tool==='node' && s.points.map((q,i)=><circle key={i} cx={q.x} cy={q.y} r={16/view.k+5} fill="#fff" stroke="#B4552D" strokeWidth={2/view.k}/>)}
+              </g>;
+            })}
+            {previewDraft && <g dangerouslySetInnerHTML={{__html: shapeToSvg(previewDraft)}}/>}
+            {draftPts.length>0 && (tool==='line'||tool==='polyline'||tool==='rect'||tool==='dimension'||tool==='measure'||tool==='circle'||tool==='polygon') && (()=>{ const a=draftPts[draftPts.length-1]; const d=dist(a,cursor); const ang=((Math.atan2(-(cursor.y-a.y),cursor.x-a.x)*180/Math.PI)+360)%360; const label=`${d.toFixed(0)} mm · ${ang.toFixed(0)}° · ${(d/scaleDen).toFixed(1)} on paper`; const fs2=Math.max(28,60/view.k*0.6); return <g pointerEvents="none"><rect x={cursor.x+18/view.k} y={cursor.y-44/view.k} width={label.length*fs2*0.62} height={fs2*1.7} rx={8/view.k} fill="#111827" opacity="0.92"/><text className="dyn-label" x={cursor.x+28/view.k} y={cursor.y-44/view.k+fs2*1.25} fontSize={fs2} fill="#ffffff" fontFamily="Inter,system-ui,sans-serif">{typedDist? typedDist+' mm ⏎' : label}</text></g>; })()}
+            {draftPts.length===1 && <circle cx={draftPts[0].x} cy={draftPts[0].y} r={5/view.k+2} fill="#f59e0b"/>}
+            {snapKind && <circle cx={cursor.x} cy={cursor.y} r={16/view.k+5} fill="none" stroke="#dc2626" strokeWidth={2/view.k}/>}
+          </svg>
+{ctxMenu && <div role="menu" style={{position:'absolute',left:ctxMenu.x,top:ctxMenu.y,zIndex:5,background:'var(--surface)',border:'1px solid var(--border)',borderRadius:12,padding:8,display:'flex',flexDirection:'column',gap:6,minWidth:170}} onPointerDown={e=>e.stopPropagation()}>
+            <strong className="small">{project.shapes.find(x=>x.id===ctxMenu.id)?.name||'Shape'}</strong>
+            <button className="btn small secondary" onClick={()=>{ setSelId(ctxMenu.id); dupSel(); setCtxMenu(null); }}>Duplicate</button>
+            <button className="btn small secondary" onClick={()=>{ setSelId(ctxMenu.id); setTool('node'); setCtxMenu(null); }}>Edit nodes</button>
+            <button className="btn small danger" onClick={()=>{ setSelId(ctxMenu.id); setTimeout(delSel,0); setCtxMenu(null); }}>Delete</button>
+            <button className="btn small secondary" onClick={()=>setCtxMenu(null)}>Close</button>
+          </div>}
+          <div className="statusbar" style={{position:'absolute',left:0,right:0,bottom:0}} role="status" aria-label="Drawing status">
+            <span>Cursor <strong>{cursor.x.toFixed(0)}, {cursor.y.toFixed(0)} mm</strong></span>
+            <span>Real <strong>{draftPts.length? dist(draftPts[draftPts.length-1],cursor).toFixed(0):'0'} mm</strong> · Paper @ {project.scale} <strong>{draftPts.length? (dist(draftPts[draftPts.length-1],cursor)/scaleDen).toFixed(1):'0'} mm</strong></span>
+            {snapKind && <span>Snap: <strong>{snapKind}</strong></span>}
+            {typedDist && <span>Typed: <strong>{typedDist} mm ⏎</strong></span>}
+            <span>Layer <strong>{project.layers.find(l=>l.id===activeLayer)?.name}</strong></span>
+            <span>{project.shapes.length} shapes</span>
+            <span style={{marginLeft:'auto'}}>Zoom {Math.round(view.k*100)}% · {project.scale}</span>
+          </div>
+          <div style={{position:'absolute',right:10,bottom:44}} className="row no-print">
+            <button className="icon-btn" onClick={()=>setView(v=>({...v,k:Math.min(8,v.k*1.25)}))} aria-label="Zoom in">+</button>
+            <button className="icon-btn" onClick={()=>setView(v=>({...v,k:Math.max(0.05,v.k*0.8)}))} aria-label="Zoom out">−</button>
+            <button className="icon-btn" onClick={()=>setView({x:40,y:40,k:0.6})}>Fit</button>
+            <span className="chip">{Math.round(view.k*100)}%</span>
+          </div>
+        </div>
+
+        <div style={{display:'flex',flexDirection:'column',gap:12}}>
+          <div className="panel">
+            <h4>{tr('draw.snapping')}</h4>
+            {(['endpoint','midpoint','center','intersection','perpendicular','tangent'] as const).map(k=>(
+              <label key={k} style={{display:'flex',gap:8,alignItems:'center',textTransform:'capitalize'}}><input type="checkbox" style={{width:'auto'}} checked={(snap as any)[k]} onChange={e=>setSnap(s=>({...s,[k]:e.target.checked}))}/> {k}</label>
+            ))}
+            <label style={{display:'flex',gap:8,alignItems:'center'}}><input type="checkbox" style={{width:'auto'}} checked={showGrid} onChange={e=>setShowGrid(e.target.checked)}/> Show grid</label>
+            <label>Grid size (mm)<select value={snap.grid} onChange={e=>setSnap(s=>({...s,grid:+e.target.value}))}>{[0,10,50,100,250,500].map(g=><option key={g} value={g}>{g===0?'Off':g+' mm'}</option>)}</select></label>
+          </div>
+
+          {sel ? (
+          <div className="panel" aria-label="Selected shape properties">
+            <h4>{sel.name} <span className="chip">{sel.kind}</span>{selIds.length>1 && <span className="chip ok">{selIds.length} selected</span>}{sel.groupId && <span className="chip">group</span>}</h4>
+            <div className="grid2" style={{gap:8}}>
+              <div><label>Stroke</label><input type="color" value={sel.stroke.startsWith('#')?sel.stroke:'#111827'} onChange={e=>mutateSel(s=>({...s,stroke:e.target.value}))}/></div>
+              <div><label>Weight (mm)</label><select value={sel.strokeWidthMm} onChange={e=>mutateSel(s=>({...s,strokeWidthMm:+e.target.value}))}>{LINE_WEIGHTS.map(w=><option key={w} value={w}>{w}</option>)}</select></div>
+              <div><label>Fill</label><select value={sel.fill} onChange={e=>mutateSel(s=>({...s,fill:e.target.value}))}><option value="none">None</option><option value="#111827">Solid black</option><option value="url(#hatch-brick)">Brick hatch</option><option value="url(#hatch-concrete)">Concrete hatch</option><option value="url(#hatch-earth)">Earth hatch</option><option value="url(#hatch-timber)">Timber hatch</option><option value="url(#hatch-glass)">Glass hatch</option><option value="url(#hatch-stone)">Stone hatch</option><option value="url(#hatch-insulation)">Insulation</option><option value="#fee2e2">Light red fill</option></select></div>
+              <div><label>Opacity ({Math.round((sel.opacity??1)*100)}%)</label><input type="range" min={0.1} max={1} step={0.05} value={sel.opacity??1} onChange={e=>mutateSel(x=>({...x,opacity:+e.target.value}))}/></div>
+              <div><label>Pattern</label><select value={Object.entries(DASHES).find(([,v])=>v===sel.dash)?.[0]||'Continuous'} onChange={e=>mutateSel(s=>({...s,dash:DASHES[e.target.value]}))}>{Object.keys(DASHES).map(d=><option key={d}>{d}</option>)}</select>
+        {tool==='hatch' && <select aria-label="Hatch pattern for flood pick" value={hatchPat} onChange={e=>setHatchPat(e.target.value)} style={{width:150}} title="Click inside a closed shape to flood-fill it with this pattern">
+          {['hatch-brick','hatch-concrete','hatch-earth','hatch-timber','hatch-glass','hatch-stone','hatch-insulation'].map(hp=><option key={hp} value={hp}>{hp.replace('hatch-','')}</option>)}</select>}</div>
+            </div>
+            {(sel.kind==='text'||sel.kind==='dimension'||sel.kind==='leader') && <div style={{marginTop:8}}><label>{sel.kind==='dimension'?'Dimension label':'Text'}</label><input value={sel.text||''} onChange={e=>mutateSel(s=>({...s,text:e.target.value}))}/></div>}
+            {sel.kind==='text' && <div style={{marginTop:8}}><label>Font size (mm)</label><input type="number" value={sel.fontSizeMm||3.5} onChange={e=>mutateSel(s=>({...s,fontSizeMm:+e.target.value}))}/></div>}
+            <div style={{marginTop:8}}><label>True height for Elevation (mm, optional)</label><input type="number" placeholder="e.g. window 1200, wall 3000" value={sel.heightMm??''} onChange={e=>mutateSel(s=>({...s,heightMm: e.target.value? +e.target.value: undefined}))}/><span className="muted small">Used in Orthographic Lab → Elevation. Blank = assumed from layer.</span></div>
+            <div style={{marginTop:8}}><label>Sill height (mm from ground, openings)</label><input type="number" placeholder="0" value={sel.sillMm??''} onChange={e=>mutateSel(s2=>({...s2,sillMm:e.target.value?+e.target.value:undefined}))}/></div>
+            {sel.kind==='dimension' && <div style={{marginTop:8}}><label>Dimension ends</label><select value={sel.dimStyle||'arrow'} onChange={e=>mutateSel(s2=>({...s2,dimStyle:e.target.value as any}))}><option value="arrow">Arrows</option><option value="tick">Ticks (45° slashes)</option></select><div className="muted small">= {(perimeter(sel.points)/1000).toFixed(3)} m · {(perimeter(sel.points)/25.4/12).toFixed(2)} ft</div></div>}
+            <div className="muted small" style={{marginTop:8}}>
+              {sel.points.length>1?<>Length (path): {perimeter(sel.points).toFixed(0)} mm<br/></>:null}
+              {(sel.kind==='polygon'||sel.kind==='rect'||sel.kind==='hatch')?<>Area: {(polygonArea(sel.kind==='rect'?[{x:bbox(sel.points).x1,y:bbox(sel.points).y1},{x:bbox(sel.points).x2,y:bbox(sel.points).y1},{x:bbox(sel.points).x2,y:bbox(sel.points).y2},{x:bbox(sel.points).x1,y:bbox(sel.points).y2}]:sel.points)/1e6).toFixed(3)} m²<br/></>:null}
+            </div>
+            <div className="row wrap" style={{marginTop:10}}>
+              <button className="btn small secondary" onClick={dupSel}>Duplicate</button>
+              <button className="btn small secondary" onClick={copySel} title="Ctrl+C">Copy</button>
+              <button className="btn small secondary" onClick={pasteSel} title="Ctrl+V">Paste</button>
+              <button className="btn small secondary" onClick={groupSel} title="Select 2+ shapes with Shift-click, then group">Group</button>
+              <span className="row" style={{gap:4}}><input type="number" aria-label="Array count" value={arrN} min={2} max={20} onChange={e=>setArrN(Math.max(2,Math.min(20,+e.target.value||2)))} style={{width:56}}/><input type="number" aria-label="Array spacing mm" value={arrDx} onChange={e=>setArrDx(+e.target.value||0)} style={{width:84}}/><button className="btn small secondary" onClick={()=>{ if(!selIds.length) return; const srcs=project.shapes.filter(x=>selIds.includes(x.id)); const copies:Shape[]=[]; for(let i=1;i<arrN;i++) copies.push(...cloneShapesWithOffset(srcs,arrDx*i,0,uid)); update(p=>({...p,shapes:[...p.shapes,...copies]})); setSelIds(copies.map(c=>c.id)); notify('Array: '+arrN+' copies at '+arrDx+' mm spacing.'); }}>Array →</button></span>
+              <button className="btn small secondary" onClick={ungroupSel}>Ungroup</button>
+              <button className="btn small secondary" onClick={()=>transformSel('rotate')}>Rotate 15°</button>
+              <button className="btn small secondary" onClick={()=>transformSel('mirrorV')}>Mirror ↔</button>
+              <button className="btn small secondary" onClick={()=>transformSel('mirrorH')}>Mirror ↕</button>
+              <button className="btn small secondary" onClick={()=>transformSel('scale')}>Scale ×1.25</button>
+              <button className="btn small secondary" onClick={()=>transformSel('offset')}>Offset 100</button>
+              <button className="btn small secondary" onClick={()=>transformSel('simplify')}>Simplify (WASM)</button>
+              <button className="btn small secondary" onClick={trimSel}>Trim at crossing</button>
+              <button className="btn small secondary" onClick={extendSel}>Extend to line</button>
+              <button className="btn small secondary" onClick={joinSel}>Join paths</button>
+              <button className="btn small secondary" onClick={splitSel}>Split path</button>
+              <button className="btn small secondary" onClick={()=>setTool('node')}>Edit nodes</button>
+              <button className="btn small danger" onClick={delSel}>Delete</button>
+            </div>
+            <div className="row wrap" style={{marginTop:8}}>
+              <span className="muted small">Boolean:</span>
+              {['union','subtract','intersect'].map(op=><button key={op} className="btn small secondary" onClick={()=>booleanOp(op)}>{op}</button>)}
+              <span className="muted small">with nearest overlapping closed shape</span>
+            </div>
+          </div>) : <div className="panel"><h4>{tr('draw.nothing')}</h4><p className="muted">Pick Select, then click a shape. Beginner tip: start with Rectangle or Line on the Walls layer.</p><button className="btn secondary small" onClick={onOpenTrace}>Trace a hand sketch instead →</button></div>}
+
+          <div className="panel">
+            <h4>{tr('draw.layers')}</h4>
+            <div style={{display:'flex',flexDirection:'column',gap:5}}>
+              {project.layers.map((l,idx)=>(
+                <div key={l.id} className="row" style={{fontSize:'.88em'}}>
+                  <button className="icon-btn small" style={{padding:'2px 7px'}} onClick={()=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,visible:!x.visible}:x)}))} aria-label={`Toggle ${l.name}`}>{l.visible?'👁':'—'}</button>
+                  <input type="color" aria-label={`Colour for layer ${l.name}`} value={l.color.startsWith('#')?l.color:'#111827'} onChange={e=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,color:e.target.value}:x)}))} style={{width:28,height:26,padding:1}}/>
+                  <select aria-label={`Line weight for layer ${l.name}`} value={l.strokeWidthMm} onChange={e=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,strokeWidthMm:+e.target.value}:x)}))} style={{width:76,padding:'2px'}}>{[0.13,0.18,0.25,0.35,0.5,0.7,1].map(w=><option key={w} value={w}>{w}</option>)}</select>
+                  <button className="icon-btn small" style={{padding:'2px 6px'}} aria-label={`Move layer ${l.name} up`} disabled={idx===0} onClick={()=>update(p2=>{ const ls=[...p2.layers]; const j=ls.findIndex(x=>x.id===l.id); if(j>0){ [ls[j-1],ls[j]]=[ls[j],ls[j-1]]; } return {...p2,layers:ls}; })}>↑</button>
+                  <button className="icon-btn small" style={{padding:'2px 6px'}} aria-label={`Move layer ${l.name} down`} disabled={idx===project.layers.length-1} onClick={()=>update(p2=>{ const ls=[...p2.layers]; const j=ls.findIndex(x=>x.id===l.id); if(j<ls.length-1){ [ls[j+1],ls[j]]=[ls[j],ls[j+1]]; } return {...p2,layers:ls}; })}>↓</button>
+                  <input value={l.name} aria-label={`Layer ${idx+1} name`} onChange={e=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,name:e.target.value}:x)}))} style={{flex:1,padding:'4px 8px'}}/>
+                  <button className="icon-btn small" style={{padding:'2px 7px'}} onClick={()=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,locked:!x.locked}:x)}))} aria-label={`Lock ${l.name}`}>{l.locked?'🔒':'🔓'}</button>
+                  <button className="icon-btn small" style={{padding:'2px 6px'}} onClick={()=>setActiveLayer(l.id)} aria-pressed={activeLayer===l.id} title="Set active">●</button>
+                </div>
+              ))}
+            </div>
+            <div className="row" style={{marginTop:10}}>
+              <button className="btn small secondary" onClick={()=>update(p=>({...p,layers:[...p.layers,{id:uid(),name:`Layer ${p.layers.length+1}`,visible:true,locked:false,color:'#B4552D',strokeWidthMm:0.35}]}))}>+ Layer</button>
+              <button className="btn small secondary" onClick={()=>{ if(project.layers.length<=1) return notify('Keep at least one layer.'); update(p=>({...p,layers:p.layers.slice(0,-1)})); }}>Remove last</button>
+            </div>
+            <p className="muted small">Active layer: <strong>{project.layers.find(l=>l.id===activeLayer)?.name}</strong> · {project.shapes.length} shapes</p>
+          </div>
+
+          <div className="panel">
+            <h4>{tr('draw.outliner')}</h4>
+            <p className="muted small">Keyboard/screen-reader friendly list. Click a name to select it.</p>
+            <div style={{display:'flex',flexDirection:'column',gap:4,maxHeight:260,overflow:'auto'}}>
+              {project.shapes.length===0? <span className="muted small">No shapes yet.</span> : project.shapes.map(sh=>(
+                <button key={sh.id} className={`icon-btn small ${selIds.includes(sh.id)?'active':''}`} style={{textAlign:'left'}} onClick={()=>setSelId(sh.id)} aria-pressed={selIds.includes(sh.id)}>{sh.name} <span className="muted">· {sh.kind} · {project.layers.find(l=>l.id===sh.layerId)?.name||sh.layerId}</span></button>))}
+            </div>
+          </div>
+          <div className="panel">
+            <h4>{tr('draw.svgio')}</h4>
+            <input ref={fileRef} type="file" accept=".svg,image/svg+xml" hidden onChange={e=>{ const f=e.target.files?.[0]; if(f) importSvg(f); e.target.value=''; }}/>
+            <div className="row wrap">
+              <button className="btn small secondary" onClick={()=>fileRef.current?.click()}>Import SVG</button>
+              <button className="btn small secondary" onClick={exportSvg}>Export SVG</button>
+              <input ref={dxfRef} type="file" accept=".dxf,text/plain" hidden onChange={e=>{ const f=e.target.files?.[0]; if(f) importDxf(f); e.target.value=''; }}/>
+              <button className="btn small secondary" onClick={()=>dxfRef.current?.click()}>Import DXF (ASCII)</button>
+            </div>
+            <p className="muted small">Import strips scripts and event handlers. Supported: line, polyline, polygon, path points.</p>
+          </div>
+        </div>
+      </div>
+      <style>{`@media(max-width:900px){.vec-grid{grid-template-columns:1fr!important}}`}</style>
+    </div>
+  );
+}

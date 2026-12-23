@@ -1,0 +1,122 @@
+# Changelog
+## 0.1.0 — Milestone 1 foundation + studios
+- Vite/React/TS/PWA shell, design system, themes, beginner/standard/advanced modes, mobile nav, command palette.
+- Shared document model, autosave (IndexedDB+localStorage), undo/redo, .arch export/import with ZIP path/size validation.
+- Campus (institutions/students/subjects), Standards presets (unverified-labelled).
+- Vector Studio, Trace, Orthographic Lab, Sheets with preflight/print, Review, Utilities.
+- Tests: geometry, homography, Sauvola/thinning, ortho validation, utilities, SVG parse (scripts stripped).
+
+## 0.2.0 — Kid-friendly + 2 GB phones + Cloudflare-static
+- Learn studio: 6 plain-language lessons auto-ticked from real project state, tap-to-explain glossary, progress bar.
+- Easy mode: 52px+ touch targets, larger text, friendly labels (Easy/Standard/Pro); Home "3 easy steps" first-run guide.
+- Performance: React.lazy per-studio code-splitting (startup 292→189 KB, 94→63 KB gzip); auto Light mode via deviceMemory/cores (photos ≤1024px, undo≤20, trace≤250 shapes); drags use live update + single undo snapshot (no per-frame deep clone); image downscaling on import (Trace + Sheets raster); reduced-motion respected.
+- Hosting: 100% static — zero fetch()/network calls in src (verified by grep); wrangler.toml (Pages, dist/), public/_headers (CSP/cache/security), _redirects SPA fallback. All work happens on the user's device; data in IndexedDB/localStorage.
+
+## 0.3.0 — PDF trace import, auto corners, booleans, hidden lines, WebGL 3D
+- Trace: PDF page-1 import via lazy pdf.js (453 KB + worker excluded from PWA precache, runtime CacheFirst); Harris auto paper-corner detection with safe manual fallback.
+- Vector: real polygon booleans (polygon-clipping, lazy) union/intersect/subtract against nearest overlapping closed shape; originals replaced only on success, Undo restores.
+- Orthographic: occlusion-sampled hidden-line generation (dashed grey) for front/top/side; lazy raw-WebGL solid viewer (no three.js, depth-tested hidden faces, drag/wheel) with SVG isometric fallback when WebGL unavailable.
+- Tests: 19 pass (hidden-line occlusion incl. coincident-edge boundary case).
+
+## 0.4.0 — Rust/WASM kernel, multi-page PDF, Trim/Extend
+- Real Rust→WASM geometry kernel (`crates/geometry-kernel`, plain extern"C" ABI, no wasm-bindgen): Douglas–Peucker simplify, polygon area, path length. 26.8 KB in `public/wasm/geometry.wasm`, precached; TS fallback when unavailable. Rebuild: `scripts/build-wasm.sh`.
+- Vector Simplify uses WASM; Trace traced shapes get a WASM simplification pass.
+- PDF: multi-page navigation (Prev/Next, Page n/N) re-rendering pages locally.
+- Draw: Trim at crossing + Extend to line (pure functions in utils, tail-intersection / ray-extension, no-change when no target found).
+- Tests: 23 pass.
+
+## 0.5.0 — WASM image kernels, Section A–A, template gallery
+- Rust kernel gains Sauvola thresholding + Zhang–Suen thinning (verified in Node: exact 64 ink px on synthetic bar; bar thins to 12px centreline). Trace uses WASM first, TS fallback identical algorithms. Kernel 26.8→30.3 KB.
+- Orthographic: Section A–A tab — sliding cut plane X, hatched poche rects for cut solids, dashed beyond-plane outlines, plain-language notes.
+- Campus: template gallery with 3 clearly-fictional sample templates (unverified), one-tap copy-to-profile; teacher export/import workflow documented in-page.
+- Tests: 24 pass.
+
+## 1.0.1 — Launch hardening
+- StudioErrorBoundary: a crashing studio shows a recovery card ("your work is safe", Try again / Reload) instead of a white screen.
+- Render smoke tests (jsdom): App shell, Learn (EN+தமிழ் toggle), Orthographic Lab render without crashing. Total 38 tests.
+- index.html: meta description, Open Graph/Twitter tags, apple-touch-icon; public/robots.txt.
+- docs/PERFORMANCE.md: measured bundle sizes (shell 188.7 KB raw / 62.5 KB gzip; precache 393.6 KiB; pdf.js on-demand only).
+
+## 1.0.3 — Per-sheet filters, copy/paste, Hindi Learn, feedback export
+- Sheets: per-sheet shapeIds now honoured (auto-fit + SVG export draw only that sheet's shapes); Ortho-generated sheets record their shape ids; "Only ortho views / Show all" controls in Sheets.
+- Draw: Copy/Paste (buttons + Ctrl+C/Ctrl+V) with offset cloning.
+- Learn: हिन्दी (Hindi) full translation of all 6 lessons + glossary alongside English/தமிழ்; glossaries aligned (7 entries each).
+- Settings: offline feedback form — downloads arqora-feedback.json with device/perf context; nothing auto-sent.
+- Tests: 43 pass.
+
+## 1.3.0 — English-only + remaining spec features completed
+- English-only UI (owner direction): language selectors removed, UI forced to English; Learn defaults to English. (Translation dictionaries remain in code but unused by the shell.)
+- Orthographic: Bottom view + Rear view with hidden-line edges (6-direction coverage).
+- Draw: double-click a node in Node tool to delete it; numeric X/Y entry + move-selection-to-point; angle lock (H/V, 45°); favourite tools (★, persisted, favourites strip); two-finger pinch zoom/pan; right-click context menu (Duplicate/Edit nodes/Delete); shape outliner.
+- DXF ASCII import (LINE/LWPOLYLINE/POLYLINE/CIRCLE/ARC/TEXT, INSUNITS scaling).
+- Trace: photo quality checker; Worker also runs Clean + Filled tracing; Cancel operation button (terminates worker, originals untouched).
+- Sheets: CUSTOM sheet size with W/H mm inputs; title-block layouts (bottom-right, right-side vertical, compact) from institution profile; per-sheet shape filters.
+- Campus: duplicate any standards preset into an editable custom profile (persisted, usable in Sheets).
+- Utilities: real PDF compression via pdf-lib (object streams, on-device, lazy chunk excluded from precache).
+- Settings: searchable settings; Projects: Backup-all ZIP; storage >80% warning.
+- Tests: 53 pass.
+
+## 1.4.0 — Jury Review + Student Arch Profile (Portfolio)
+- Review → Jury mode: full-screen presentation of sheets (←/→/Esc, slide dots), presentation timer (5–20 min, pause/reset, time-up flag), editable rubric (criteria/max/score) with auto total/percent/grade, panelists + date + verdict, printable jury report download. Rubric persists in the project (jury field).
+- New Arch Profile (Portfolio) studio: profile card from Campus data, auto-derived skills chips from actual project contents, best-works gallery with live SVG thumbnails per project (★ star), achievements & repertoire CRUD (persisted locally), printable portfolio export (HTML → PDF).
+- Nav + Home card for Arch Profile; fixed missing nav.portfolio i18n key.
+- Tests: 56 pass. Verified live in browser (Arch Profile screen renders portfolio/skills/achievements correctly).
+
+## 1.5.0 — Spec audit: remaining features completed (English-only UI)
+- Orthographic: Right-side, Bottom and Rear views with hidden-line edges (all six directions).
+- Vector: perpendicular + tangent snapping (independent toggles), add-node by clicking a segment in Node tool, layer reorder (↑↓), per-layer colour picker + line-weight, long-press context menu, pinch zoom (already had buttons/wheel).
+- Trace: rotate image ±90° (corners reset with guidance).
+- Sheets: extra preflight checks (tiny text <1.8mm, overlapping filled shapes), placed-image alignment (left/centre/right).
+- Utilities: jurisdiction profile (name/source/version, persisted) shown with FSI — educational only, no compliance claims.
+- Standards: publication + verification date fields on presets, shown in Campus.
+- docs/BENCHMARKS.md: measured WASM timings (simplify 20k pts 61.7ms; Sauvola 1600×1200 270ms; thinning 391ms — desktop Node, dense stress patterns).
+- Tests: 59 pass. Live-verified in browser (all six ortho directions present).
+
+## 1.6.0 — Landing page, guided install, native-app feel
+- Home is now a landing page: hero + Start-here steps, all 9 feature cards (incl. Jury Review & Arch Profile), platform install section (Android / iPhone / PC cards with detected-device hint), FAQ accordion, demo-project CTA.
+- Install flow: real PNG icons (192/512 + maskable safe-zone + apple-touch), manifest shortcuts (Trace/Draw/Jury via ?view= deep links, honoured on load), persistent install banner with platform-aware text, guided install modal (exact steps per platform), appinstalled detection hides prompts once installed, 7-day dismissal.
+- Native feel: apple-mobile-web-app metas + splash background, tap-highlight off, touch-action manipulation, overscroll none, press-scale feedback, 16px mobile inputs (no iOS zoom), safe-area padding, skip-to-content link, online/offline header chip, vibration feedback on tool picks (Android), standalone class hides install prompts.
+- Draw: new Measure tool (click two points → mm/m/ft readout, draws nothing).
+- Tests: 61 pass. Verified live: landing install + FAQ sections render; manifest contains icons+shortcuts+standalone.
+
+## 1.7.0 — Replaces CamScanner / Canva-Slides / iLovePDF workflows
+- CamScanner replacement: multi-photo stitching for A1/A2 sheets (overlap search + feathered composite, side-by-side or stacked), on top of photo-quality check, illumination correction, Sauvola cleanup, centreline/poché vectors, and one-tap Export traced SVG. No blurry-JPEG endpoint.
+- Canva/PowerPoint replacement: Sheets true-scale mode (exact 1:20–1:500 paper size at 100% print, auto-fit alternative), ISO line weights, placed-image alignment, and sheets pack now includes PNG renders (1600px) alongside vectors.
+- iLovePDF/Smallpdf replacement: Utilities → Merge & compress PDFs — reorderable multi-file merge into one portfolio PDF with object-stream compression, size/target reporting (default 10 MB classroom target), fully offline, no limits. Verified with a real 2-file merge test (3 pages out).
+- Tests: 64 pass.
+
+## 1.8.0 — White minimalist theme + separate landing page
+- Whole app forced to clean white minimalist theme (light only; Settings theme picker replaced with Minimal White). Refined tokens: white surfaces, #ececec hairlines, no shadows, black-on-white nav active state, softer chips/inputs.
+- Landing page is now a separate first screen (no app chrome): sticky white header (Features/How/Install/FAQ + Open ARQORA), big headline, feature grid (8 tools), how-it-works, platform install cards, FAQ, final CTA. "Open ARQORA" / demo enters the app shell and remembers entry (localStorage); ?view= deep links (PWA shortcuts) skip the landing. Sidebar gains a Website button to return.
+- App Home remains the in-app dashboard after entry.
+- Tests: 66 pass (landing renders first; entered users land in app Home).
+
+## 1.9.0 — Professional Draw (AutoCAD-style measurement) + spec-gap completion
+- Dynamic dimension label follows the cursor while drawing (distance · angle · paper-mm at current scale); bottom status bar (cursor XY, real vs paper mm, snap kind, typed distance, layer, zoom, scale).
+- Direct distance entry: type a number while drawing, Enter places the point at exactly that distance toward the cursor. Drawing-scale selector (1:1–1:500) in the toolbar.
+- Array tool (count × spacing duplicates), opacity slider, Measure tool (mm/m/ft, draws nothing).
+- Perpendicular + tangent snapping; add-node by clicking a segment; layer reorder/colour/weight controls; long-press context menu.
+- Orthographic: Right-side view (all six directions); "Use my drawn rectangles" links Trace/Draw rectangles directly into 2D→3D extrusion.
+- Trace: rotate ±90°.
+- Sheets: custom sizes, title-block layouts (horizontal/vertical/compact), true-scale mode, image alignment, extra preflight checks (tiny text, overlaps).
+- Utilities: jurisdiction profile (name/source/version) with FSI. Standards presets carry publication/verification dates.
+- Global professional white UI pass (hairlines, no shadows, black primary buttons, uppercase panel labels).
+- Verified end-to-end live: demo sketch → Clean → 11 traced shapes in Draw → Ortho extrude adds solid with overlap validation. Tests: 59+ pass.
+
+## 2.0.0 — Warm architectural premium redesign (white, minimalist, human)
+- Palette psychology: warm paper white (#FAF9F6), ink (#1C1B17), terracotta/clay accent (#B4552D — earth/material warmth, creativity), sage success, sand neutrals. Mostly-white theme throughout the app.
+- Editorial typography: Georgia serif display headings with italic terracotta accent words; sans body; uppercase micro-labels; pill primary buttons (ink, terracotta hover).
+- Landing: blueprint-grid illustration (hand-drawn plan + elevation + north arrow + dimension ticks), numbered serif feature list (01–08, no emojis), hairline rules, generous whitespace.
+- App: warm hairline borders, terracotta active-nav bar/focus/selection, warm scrollbars, canvas selection/snap accents in terracotta.
+- Landing remains the separate first page; app shell after entry. Tests: 66 pass. Verified live (landing + shell screenshots, computed fonts/background).
+
+## 2.0.1 — Full QA pass + dual free hosting (Cloudflare / Netlify)
+- QA: browser-checked every view (landing, learn, trace, draw, ortho, sheets, campus, portfolio, review/jury, utilities, settings) — zero console errors. Fixed a real flash-of-empty-state bug: deep links now show a proper loading skeleton while IndexedDB/OPFS loads (with 2s storage timeouts so it can never hang).
+- Hosting: netlify.toml (build/publish/SPA/security+cache headers, no functions) alongside wrangler.toml for Cloudflare Pages (`_headers`+`_redirects` in dist). docs/HOSTING.md with step-by-step for both. Static-only: no server code on either host.
+
+## 2.1.0 — Phone & tablet responsive overhaul
+- Tablet (761–1100px): icon-rail sidebar (76px) so the canvas keeps room; phones (≤760px): 60px bottom-nav targets, 48px inputs/buttons (16px font stops iOS zoom), safe-area padding top+bottom, dvh sizing, no horizontal scroll.
+- Touch grips enlarged: Trace corner handles (~2× plus bigger numerals), Draw node/snap grips ~2.5×, canvas height capped at 58dvh on phones.
+- Fixed Sheets grid: desktop 1.6fr/1 split now lives in a min-width:901px media rule, so phones correctly stack to one column (inline styles previously overrode the responsive collapse).
+- Landing header links hide on small phones (Open button stays).
+- Tests: 66 pass. Desktop verified unchanged (Sheets 620/388px columns).

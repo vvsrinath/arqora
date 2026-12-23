@@ -1,0 +1,17 @@
+# Feature checklist
+- [x] Project create/save/reopen/export/import .arch, autosave recovery (IndexedDB)
+- [x] Vector draw/edit/select/snap/layers/undo/redo/SVG import-export
+- [x] Trace: import, perspective, clean, centreline + filled, calibrate, compare
+- [x] Orthographic: first/third angle, aligned views, conflicts, ambiguity, extrude, iso fallback
+- [x] Sheets: A0-A4, title block, grayscale, preflight, print PDF, tiling
+- [x] Campus: institutions/students/subjects, standards presets labelled unverified
+- [x] Review: stamps, portable file, revision hash check
+- [x] Utilities: scale/area/FSI/stair/ramp/sun/wind/north/scale-bar
+- [x] Kid-friendly Learn studio + Easy mode (big targets, plain words, glossary)
+- [x] 2GB-phone Light mode: lazy studios, image downscale, live-drag (no per-frame clone), undo/trace caps
+- [x] Cloudflare Pages static deploy (wrangler.toml/_headers/_redirects); zero server calls in src
+- [x] Polygon booleans (union/intersect/subtract), hidden-line dashed edges, lazy WebGL 3D viewer + SVG fallback
+- [x] PDF page import (lazy pdf.js), Harris auto paper-corner detection
+- [x] Rust/WASM geometry kernel live (simplify/area/length, TS fallback), multi-page PDF, Trim/Extend
+- [x] WASM Sauvola + thinning in Trace, Section A–A cut planes, teacher template gallery (fictional samples labelled)
+- [ ] pdf.js page import, auto edge detection, official projection symbol artwork (verify per institution)

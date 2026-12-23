@@ -1,0 +1,448 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ArqoraProject, Institution } from '../core/model/types';
+import { newProject, ensureActivePage, uid } from '../core/model/types';
+import { loadAllProjects, saveProjectLocal, deleteProject, exportArch, importArch, downloadBlob, exportAllArchZip } from '../core/storage/arch';
+const VectorStudio = React.lazy(()=>import('../studios/vector/VectorStudio'));
+const TraceStudio = React.lazy(()=>import('../studios/trace/TraceStudio'));
+const OrthoStudio = React.lazy(()=>import('../studios/orthographic/OrthoStudio'));
+const SheetsStudio = React.lazy(()=>import('../studios/sheets/SheetsStudio'));
+const CampusStudio = React.lazy(()=>import('../studios/campus/CampusStudio'));
+const ReviewStudio = React.lazy(()=>import('../studios/review/ReviewStudio'));
+const UtilitiesStudio = React.lazy(()=>import('../studios/utilities/UtilitiesStudio'));
+const LearnStudio = React.lazy(()=>import('../studios/learn/LearnStudio'));
+const PortfolioStudio = React.lazy(()=>import('../studios/portfolio/PortfolioStudio'));
+import { getPerfSettings, setPerfMode, friendlyTitleForMode, type PerfMode } from '../core/perf';
+import { LangProvider, useLang, useT, translate, storedLang, persistLang, LANGS, type Lang } from '../core/i18n';
+import { detectPlatform, installSteps, isStandaloneNow } from '../core/install';
+import { buildDemoProject } from '../core/demo';
+import { storageEstimate, opfsAvailable } from '../core/storage/opfs';
+
+type View='landing'|'home'|'projects'|'learn'|'trace'|'draw'|'ortho'|'sheets'|'campus'|'portfolio'|'review'|'utilities'|'settings';
+const NAV:{id:View;label:string;icon:string}[]=[
+  {id:'home',label:'Home',icon:'⌂'},{id:'learn',label:'Learn',icon:'★'},{id:'projects',label:'My Drawings',icon:'▦'},{id:'trace',label:'Trace',icon:'◐'},{id:'draw',label:'Draw',icon:'✎'},{id:'ortho',label:'Orthographic Lab',icon:'⧈'},{id:'sheets',label:'Sheets',icon:'⎙'},{id:'campus',label:'Academic Profile',icon:'§'},{id:'portfolio',label:'Arch Profile',icon:'▣'},{id:'review',label:'Review',icon:'✓'},{id:'utilities',label:'Utilities',icon:'⚙'},{id:'settings',label:'Settings',icon:'☰'},
+];
+const MOBILE:View[]=['home','learn','trace','draw','settings'];
+
+type Theme='light'|'dark'|'system'|'highcontrast';
+type Mode='beginner'|'standard'|'advanced';
+
+function ls<T>(k:string,def:T):T{ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):def; }catch{ return def; } }
+
+
+class StudioErrorBoundary extends React.Component<{ children: React.ReactNode; resetKey: string }, { err: string | null }> {
+  state = { err: null as string | null };
+  static getDerivedStateFromError(e: unknown) { return { err: e instanceof Error ? e.message : String(e) }; }
+  componentDidCatch(e: unknown) { console.error('[ARQORA studio error]', e); }
+  render() {
+    if (this.state.err) return <div className="card" role="alert">
+      <h2 style={{marginTop:0}}>That screen hit a problem — your work is safe</h2>
+      <p className="muted">Your project autosaves locally and was not changed. Error: {this.state.err}</p>
+      <div className="row wrap"><button className="btn" onClick={() => this.setState({ err: null })}>Try again</button>
+      <button className="btn secondary" onClick={() => location.reload()}>Reload app</button></div>
+      <p className="muted small">Tip: export a .arch backup from Projects before reloading if a drawing matters.</p></div>;
+    return this.props.children;
+  }
+}
+
+export default function App(){
+  const [projects,setProjects]=useState<ArqoraProject[]>([]);
+  const [loadingProjects,setLoadingProjects]=useState(true);
+  const [project,setProject]=useState<ArqoraProject|null>(null);
+  const [view,setView]=useState<View>(()=>{ try{ const v=new URLSearchParams(location.search).get('view'); const valid:View[]=['home','projects','learn','trace','draw','ortho','sheets','campus','portfolio','review','utilities','settings']; const entered=localStorage.getItem('arqora:entered')==='1'||!!v; if(!entered) return 'landing'; return v&&valid.includes(v as View)? v as View:'home'; }catch{ return 'landing'; } });
+  const enterApp=useCallback(()=>{ try{ localStorage.setItem('arqora:entered','1'); }catch{} setView('home'); },[]);
+  const [installed,setInstalled]=useState(()=>isStandaloneNow());
+  const [online,setOnline]=useState(()=>navigator.onLine);
+  const [showInstallGuide,setShowInstallGuide]=useState(false);
+  const platform=detectPlatform(navigator.userAgent);
+  const [theme,setTheme]=useState<Theme>('light'); // White minimalist theme (forced)
+  const [mode,setMode]=useState<Mode>(()=>ls('arqora:mode','standard'));
+  const [textSize,setTextSize]=useState<number>(()=>ls('arqora:textsize',15));
+  const [institutions,setInstitutionsState]=useState<Institution[]>(()=>ls('arqora:institutions',[]));
+  const [toast,setToast]=useState(''); const [saveState,setSaveState]=useState<'saved'|'saving'|'error'>('saved');
+  const [paletteOpen,setPaletteOpen]=useState(false); const [paletteQ,setPaletteQ]=useState('');
+  const [showNew,setShowNew]=useState(false); const [newName,setNewName]=useState('');
+  const [showShortcuts,setShowShortcuts]=useState(false);
+  const [perfMode,setPerfModeState]=useState<PerfMode>(()=>ls('arqora:perf','auto'));
+  const perf=useMemo(()=>getPerfSettings(),[perfMode]);
+  const [uiLang,setUiLang]=useState<Lang>(()=>storedLang()); const tt=(k:string)=>translate(uiLang,k);
+  const [visited,setVisited]=useState<Record<string,boolean>>(()=>ls('arqora:visited',{}));
+  const [installEvt,setInstallEvt]=useState<any>(null);
+  const [installDismissed,setInstallDismissed]=useState<boolean>(()=>{ try{ const d=JSON.parse(localStorage.getItem('arqora:install-dismissed')||'0'); return !!d && (Date.now()-d)<7*24*3600*1000; }catch{ return false; } });
+  useEffect(()=>{ const h=(e:any)=>{ e.preventDefault(); setInstallEvt(e); }; window.addEventListener('beforeinstallprompt',h);
+    const h2=()=>{ if((window as any).__bip) setInstallEvt((window as any).__bip); }; window.addEventListener('arqora:bip',h2); h2();
+    const ai=()=>{ setInstalled(true); notify('ARQORA installed ✓ It now opens like a native app.'); };
+    window.addEventListener('appinstalled',ai);
+    if(isStandaloneNow()){ document.documentElement.classList.add('standalone'); setInstalled(true); }
+    const onL=()=>setOnline(true), onF=()=>setOnline(false); window.addEventListener('online',onL); window.addEventListener('offline',onF);
+    return ()=>{ window.removeEventListener('beforeinstallprompt',h); window.removeEventListener('arqora:bip',h2); window.removeEventListener('appinstalled',ai); window.removeEventListener('online',onL); window.removeEventListener('offline',onF); }; },[]);
+  const [updateReady,setUpdateReady]=useState(false);
+  useEffect(()=>{ const h=()=>setUpdateReady(true); window.addEventListener('arqora:update-ready',h); return ()=>window.removeEventListener('arqora:update-ready',h); },[]);
+  const doInstall=async()=>{
+    if(installed){ notify('ARQORA is already installed on this device ✓'); return; }
+    const evt = installEvt || (window as any).__bip;
+    if(evt){ try{ evt.prompt(); const c=await evt.userChoice; if(c?.outcome==='accepted') notify('Installing ARQORA… ✓ Works offline after first load.'); setInstallEvt(null); return; }catch{} }
+    // No programmatic prompt available (iPhone Safari, or Chrome hasn't offered it yet): open the 2-tap guide.
+    setShowInstallGuide(true);
+  };
+  const dismissInstall=()=>{ setInstallDismissed(true); try{localStorage.setItem('arqora:install-dismissed',JSON.stringify(Date.now()));}catch{} };
+  const goView=useCallback((v:View)=>{ setView(v); setVisited(prev=>{ if(prev[v]) return prev; const n={...prev,[v]:true}; try{localStorage.setItem('arqora:visited',JSON.stringify(n));}catch{} return n; }); },[]);
+  const undoStack=useRef<{proj:ArqoraProject;label:string}[]>([]); const redoStack=useRef<ArqoraProject[]>([]);
+  const saveTimer=useRef<any>(null); const fileRef=useRef<HTMLInputElement>(null);
+  const toastTimer=useRef<any>(null);
+
+  const notify=useCallback((m:string)=>{ setToast(m); clearTimeout(toastTimer.current); toastTimer.current=setTimeout(()=>setToast(''),4200); },[]);
+
+  useEffect(()=>{ (async()=>{ try{ const list=await loadAllProjects(); setProjects(list); if(list[0]){ setProject(ensureActivePage(JSON.parse(JSON.stringify(list[0])))); } }catch{} finally{ setLoadingProjects(false); } })(); },[]);
+  useEffect(()=>{ document.documentElement.dataset.theme = 'light'; document.documentElement.style.fontSize=textSize+'px'; document.documentElement.dataset.mode = mode==='beginner' ? 'beginner' : mode; try{localStorage.setItem('arqora:theme',JSON.stringify(theme)); localStorage.setItem('arqora:mode',JSON.stringify(mode)); localStorage.setItem('arqora:textsize',JSON.stringify(textSize));}catch{} },[theme,mode,textSize]);
+
+  const setInstitutions=(v:Institution[])=>{ setInstitutionsState(v); try{localStorage.setItem('arqora:institutions',JSON.stringify(v));}catch{} };
+
+  const persist=useCallback(async(p:ArqoraProject)=>{ setSaveState('saving'); try{ const next=await saveProjectLocal(p, projectsRef.current); setProjects(next); projectsRef.current=next; setSaveState('saved'); }catch{ setSaveState('error'); } },[]);
+  const projectsRef=useRef<ArqoraProject[]>([]); useEffect(()=>{ projectsRef.current=projects; },[projects]);
+
+  const mutate=useCallback((fn:(p:ArqoraProject)=>ArqoraProject,label='edit')=>{
+    setProject(prev=>{ if(!prev) return prev; undoStack.current.push({proj:JSON.parse(JSON.stringify(prev)),label}); const __lim=getPerfSettings().undoLimit; if(undoStack.current.length>__lim) undoStack.current.shift(); redoStack.current=[];
+      const next=ensureActivePage(fn(JSON.parse(JSON.stringify(prev)))); next.updatedAt=new Date().toISOString();
+      clearTimeout(saveTimer.current); saveTimer.current=setTimeout(()=>persist(next),700);
+      return next; });
+  },[persist]);
+
+  const updateLive=useCallback((fn:(p:ArqoraProject)=>ArqoraProject)=>{
+    setProject(prev=>{ if(!prev) return prev; const next=ensureActivePage(fn(JSON.parse(JSON.stringify(prev)))); return next; });
+  },[]);
+  const pushUndo=useCallback((label='change')=>{
+    setProject(prev=>{ if(prev){ undoStack.current.push({proj:JSON.parse(JSON.stringify(prev)),label}); const __lim=getPerfSettings().undoLimit; while(undoStack.current.length>__lim) undoStack.current.shift(); redoStack.current=[]; } return prev; });
+  },[]);
+  const commitLive=useCallback((label='edit')=>{ setProject(prev=>{ if(!prev) return prev; clearTimeout(saveTimer.current); saveTimer.current=setTimeout(()=>persist(prev),500); return prev; }); },[persist]);
+  const undo=()=>{ const top=undoStack.current.pop(); if(!top||!project) return notify('Nothing to undo.'); redoStack.current.push(JSON.parse(JSON.stringify(project))); setProject(top.proj); clearTimeout(saveTimer.current); saveTimer.current=setTimeout(()=>persist(top.proj),300); notify(`Undid: ${top.label}`); };
+  const redo=()=>{ const prev=redoStack.current.pop(); if(!prev||!project) return notify('Nothing to redo.'); undoStack.current.push({proj:JSON.parse(JSON.stringify(project)),label:'redo'}); setProject(prev); clearTimeout(saveTimer.current); saveTimer.current=setTimeout(()=>persist(prev),300); };
+
+  useEffect(()=>{ const h=(e:KeyboardEvent)=>{ const tag=(e.target as HTMLElement)?.tagName; const typing=tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT';
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){ e.preventDefault(); setPaletteOpen(v=>!v); }
+    if(!typing&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){ e.preventDefault(); e.shiftKey?redo():undo(); }
+    if(!typing&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){ e.preventDefault(); redo(); }
+    if(!typing&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){ e.preventDefault(); if(project) persist(project).then(()=>notify('Saved locally ✓')); }
+  }; window.addEventListener('keydown',h); return ()=>window.removeEventListener('keydown',h); });
+
+  const createProject=async(name:string)=>{ const p=newProject(name||'Untitled project'); ensureActivePage(p); const next=await saveProjectLocal(p,projects); setProjects(next); projectsRef.current=next; setProject(p); undoStack.current=[]; redoStack.current=[]; setShowNew(false); setView('draw'); notify(`Project “${p.name}” created. Draw something, then it autosaves.`); };
+  const createDemo=async()=>{ const p=buildDemoProject(); ensureActivePage(p); const next=await saveProjectLocal(p,projects); setProjects(next); projectsRef.current=next; setProject(p); undoStack.current=[]; redoStack.current=[]; setView('draw'); notify('Demo house loaded — explore Draw, Orthographic Lab and Sheets. Delete it anytime from Projects.'); };
+  const openProject=(id:string)=>{ const p=projects.find(x=>x.id===id); if(p){ setProject(ensureActivePage(JSON.parse(JSON.stringify(p)))); undoStack.current=[]; redoStack.current=[]; setView('draw'); notify(`Opened “${p.name}”.`);} };
+  const removeProject=async(id:string)=>{ if(!confirm('Delete this project permanently from this device? Export a .arch backup first if unsure.')) return; const next=await deleteProject(id,projects); setProjects(next); projectsRef.current=next; if(project?.id===id) setProject(next[0]?ensureActivePage(JSON.parse(JSON.stringify(next[0]))):null); notify('Project deleted.'); };
+  const exportCurrent=async()=>{ if(!project) return; const b=await exportArch(project); downloadBlob(b,`${project.name.replace(/\s+/g,'-')}.arch`); try{localStorage.setItem('arqora:last-export',JSON.stringify(Date.now()));}catch{} notify('Exported .arch (ZIP container). Keep a copy — browser storage can be evicted.'); };
+  const importFile=async(f:File)=>{ try{ const p=await importArch(f); ensureActivePage(p); const next=await saveProjectLocal(p,projects); setProjects(next); projectsRef.current=next; setProject(p); setView('draw'); notify(`Imported “${p.name}” ✓`); }catch(e:any){ notify(`Import failed: ${e.message||e}`); } };
+
+  const paletteItems=useMemo(()=>[
+    ...NAV.map(n=>({label:`Go to ${n.label}`,action:()=>setView(n.id)})),
+    {label:'New project',action:()=>setShowNew(true)},
+    {label:'Export .arch',action:exportCurrent},
+    {label:'Import .arch',action:()=>fileRef.current?.click()},
+    {label:'Undo (Ctrl+Z)',action:undo},{label:'Redo (Ctrl+Shift+Z)',action:redo},
+    {label:'Toggle dark theme',action:()=>setTheme(t=>t==='dark'?'light':'dark')},
+    {label:'Keyboard shortcuts',action:()=>setShowShortcuts(true)},
+  ],[project,theme]);
+
+  const renderView=()=>{
+    if(loadingProjects) return <div className="card"><div className="skeleton" style={{minHeight:160}} aria-label="Loading your drawings"/><p className="muted" style={{marginTop:10}}>Opening your drawings from this device…</p></div>;
+    if(!project && !['home','projects','settings','landing'].includes(view)) return <div className="card"><h2>Create a project to get started</h2><p className="muted">Your drawings, sheets and academic profile live inside a project.</p><button className="btn" onClick={()=>setShowNew(true)}>New project</button></div>;
+    switch(view){
+      case 'home': return <Home projects={projects} project={project} open={openProject} create={()=>setShowNew(true)} demo={createDemo} backup={exportCurrent} go={goView} mode={mode} canInstall={!!installEvt} installed={installed} onInstall={()=>installEvt? doInstall(): setShowInstallGuide(true)} platform={platform}/>;
+      case 'projects': return <Projects projects={projects} currentId={project?.id} open={openProject} remove={removeProject} create={()=>setShowNew(true)} importF={()=>fileRef.current?.click()} exportP={async(p:ArqoraProject)=>downloadBlob(await exportArch(p),`${p.name.replace(/\s+/g,'-')}.arch`)} notify={notify}/>;
+      case 'trace': return project? <TraceStudio project={project} update={mutate} notify={notify}/>:null;
+      case 'learn': return <LearnStudio project={project} visited={visited} go={(v)=>goView(v as View)}/>;
+      case 'draw': return project? <VectorStudio project={project} update={mutate} updateLive={updateLive} pushUndo={pushUndo} commitLive={commitLive} mode={mode} notify={notify} onOpenTrace={()=>goView('trace')}/>:null;
+      case 'ortho': return project? <OrthoStudio project={project} update={mutate} notify={notify} goSheets={()=>goView('sheets')}/>:null;
+      case 'sheets': return project? <SheetsStudio project={project} institutions={institutions} update={mutate} notify={notify}/>:null;
+      case 'campus': return project? <CampusStudio project={project} institutions={institutions} setInstitutions={setInstitutions} update={mutate} notify={notify}/>:null;
+      case 'portfolio': return <PortfolioStudio projects={projects} current={project} open={openProject} go={(v)=>goView(v as View)} notify={notify}/>;
+      case 'review': return project? <ReviewStudio project={project} update={mutate} notify={notify}/>:null;
+      case 'utilities': return project? <UtilitiesStudio project={project} update={mutate} notify={notify}/>:null;
+      case 'settings': return <Settings theme={theme} setTheme={setTheme} mode={mode} setMode={setMode} perfMode={perfMode} perfReason={perf.reason} perfLight={perf.light} onPerf={(m:PerfMode)=>{ setPerfMode(m); setPerfModeState(m); notify(m==='light'?'Light mode on — better for small phones.':m==='full'?'Full quality on.':'Automatic performance mode on.'); }} textSize={textSize} setTextSize={setTextSize} notify={notify} shortcuts={()=>setShowShortcuts(true)} exportAll={async()=>{ const b=new Blob([JSON.stringify(projects,null,2)],{type:'application/json'}); downloadBlob(b,'arqora-backup.json'); }}/>;
+      default: return null;
+    }
+  };
+
+  const fullBleed = ['draw','sheets'].includes(view);
+  if(view==='landing') return <LangProvider initial={uiLang} onChange={(l)=>{ setUiLang(l); persistLang(l); }}><Landing onEnter={enterApp} onDemo={async()=>{ enterApp(); await createDemo(); }} onInstall={doInstall} canInstall={!!installEvt} installed={installed} platform={platform}/></LangProvider>;
+  return <LangProvider key={uiLang} initial={uiLang} onChange={(l)=>{ setUiLang(l); persistLang(l); }}><div className="shell">
+    <a className="skip-link" href="#main-content">Skip to main content</a><aside className="sidebar no-print" aria-label="Primary">
+      <div className="brand">ARQORA<small>From Hand Sketch to Architectural Reality</small></div>
+      <button className="btn small secondary" onClick={()=>setPaletteOpen(true)} style={{marginBottom:8}}>🔍 Command palette <span className="kbd">Ctrl K</span></button>
+      {NAV.map(n=> mode==='beginner' && ['ortho','utilities','review'].includes(n.id)? null :
+        <button key={n.id} className={`nav-btn ${view===n.id?'active':''}`} onClick={()=>goView(n.id)} aria-current={view===n.id?'page':undefined}><span aria-hidden>{n.icon}</span>{tt('nav.'+n.id)}</button>)}
+      <button className="nav-btn" onClick={()=>setView('landing')} aria-label="Open landing page">🌐 Website</button>
+      {project && <div style={{marginTop:'auto',borderTop:'1px solid var(--border)',paddingTop:10}} className="small muted">
+        <div><strong style={{color:'var(--text)'}}>{project.name}</strong></div>
+        <div>{project.shapes.length} shapes · r{project.revision} · <span style={{color: saveState==='saved'?'var(--ok)':saveState==='saving'?'var(--warn)':'var(--danger)'}}>{saveState==='saved'?'● '+tt('common.savedLocally'):saveState==='saving'?'● '+tt('common.saving'):'● Save error'}</span></div>
+        <div className="row" style={{marginTop:6}}><button className="icon-btn small" onClick={undo} title="Undo Ctrl+Z">↩ {tt('common.undo')}</button><button className="icon-btn small" onClick={redo} title="Redo">↪ {tt('common.redo')}</button></div>
+      </div>}
+    </aside>
+
+    <main id="main-content" className={`main ${fullBleed?'full':''}`} style={fullBleed?{padding:'12px 12px calc(84px + env(safe-area-inset-bottom))'}:undefined}>
+      <div className="row wrap no-print" style={{marginBottom:12}}>
+        <strong style={{fontSize:'1.05rem'}} >{tt('nav.'+view)}</strong>
+        <span className="chip">{friendlyTitleForMode(mode)} mode</span>
+        <span className={`chip ${online?'':'err'}`} title={online?'You are online — ARQORA still works fully offline':'Offline — everything still works, saved on this device'}>{online?'● Online':'● Offline ready'}</span>
+        <span className="spacer"/>
+        {project && <><button className="btn small secondary" onClick={undo}>↩ {tt('common.undo')}</button><button className="btn small secondary" onClick={redo}>↪ {tt('common.redo')}</button><button className="btn small secondary" onClick={()=>project&&persist(project).then(()=>notify('Saved ✓'))} >{tt('common.save')}</button><button className="btn small" onClick={exportCurrent}>{tt('common.exportArch')}</button></>}
+        <button className="btn small secondary" onClick={()=>setPaletteOpen(true)} aria-label={tt('app.commandPalette')}>🔍 ⌘K</button>
+      </div>
+      <StudioErrorBoundary resetKey={view+ (project?.id||'')}><React.Suspense fallback={<div className="card"><div className="skeleton" aria-label="Loading…"/><p className="muted" style={{marginTop:10}}>Opening… this loads only what you tapped, so the phone stays fast.</p></div>}>{renderView()}</React.Suspense></StudioErrorBoundary>
+      <footer className="muted small no-print" style={{marginTop:28,textAlign:'center'}}>ARQORA 2.1.0 · Offline-first PWA · Projects stored locally (IndexedDB + localStorage) — export .arch backups regularly. First load needs internet; then works offline.</footer>
+    </main>
+
+    <nav className="bottom-nav no-print" aria-label="Mobile navigation">
+      {MOBILE.map(id=>{ const n=NAV.find(x=>x.id===id)!; return <button key={id} className={view===id?'active':''} onClick={()=>goView(id)} aria-current={view===id?'page':undefined}><span aria-hidden style={{fontSize:'1.15rem'}}>{n.icon}</span>{tt('nav.'+n.id)}</button>; })}
+      <button onClick={()=>setPaletteOpen(true)} aria-label="More commands"><span style={{fontSize:'1.15rem'}}>⋯</span>More</button>
+    </nav>
+
+    <input ref={fileRef} type="file" accept=".arch,.zip" hidden onChange={e=>{const f=e.target.files?.[0]; if(f) importFile(f); e.target.value='';}}/>
+
+    {showNew && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="New project"><div className="modal">
+      <h2 style={{marginTop:0}}>{tt('app.newProjectTitle')}</h2><p className="muted">Give it a name — you can rename the drawing title later in Sheets/Campus.</p>
+      <label>{tt('app.projectName')}</label><input autoFocus value={newName} onChange={e=>setNewName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter') createProject(newName);}} placeholder="e.g. Studio Residence — Term 3"/>
+      <div className="row" style={{marginTop:16,justifyContent:'flex-end'}}><button className="btn secondary" onClick={()=>setShowNew(false)}>{tt('common.cancel')}</button><button className="btn" onClick={()=>createProject(newName)}>{tt('common.createOpenDraw')}</button></div>
+    </div></div>}
+
+    {paletteOpen && <div className="modal-backdrop" onClick={()=>setPaletteOpen(false)}><div className="modal" onClick={e=>e.stopPropagation()} role="dialog" aria-label="Command palette">
+      <input autoFocus placeholder="Type a command… (e.g. sheets, undo, dark)" value={paletteQ} onChange={e=>setPaletteQ(e.target.value)} aria-label="Search commands"/>
+      <div style={{marginTop:12,display:'flex',flexDirection:'column',gap:4}}>
+        {paletteItems.filter(i=>i.label.toLowerCase().includes(paletteQ.toLowerCase())).map((i,x)=><button key={x} className="nav-btn" onClick={()=>{ i.action(); setPaletteOpen(false); setPaletteQ(''); }}>{i.label}</button>)}
+        {paletteItems.filter(i=>i.label.toLowerCase().includes(paletteQ.toLowerCase())).length===0 && <p className="muted">No matching command.</p>}
+      </div>
+    </div></div>}
+
+    {showShortcuts && <div className="modal-backdrop" onClick={()=>setShowShortcuts(false)}><div className="modal" onClick={e=>e.stopPropagation()} role="dialog" aria-label="Keyboard shortcuts">
+      <h3 style={{marginTop:0}}>Keyboard shortcuts</h3>
+      <table><tbody>
+        <tr><td><span className="kbd">Ctrl</span>+<span className="kbd">K</span></td><td>Command palette</td></tr>
+        <tr><td><span className="kbd">Ctrl</span>+<span className="kbd">Z</span> / <span className="kbd">Ctrl</span>+<span className="kbd">Shift</span>+<span className="kbd">Z</span></td><td>Undo / Redo</td></tr>
+        <tr><td><span className="kbd">Ctrl</span>+<span className="kbd">S</span></td><td>Save now (autosave also runs)</td></tr>
+        <tr><td><span className="kbd">Delete</span></td><td>Delete selected shape (Draw)</td></tr>
+        <tr><td><span className="kbd">Enter</span> / double-click</td><td>Finish polyline (Draw)</td></tr>
+        <tr><td><span className="kbd">Esc</span></td><td>Cancel current path</td></tr>
+        <tr><td>Scroll wheel</td><td>Zoom canvas (Draw)</td></tr>
+        <tr><td>Pinch / two-finger drag</td><td>Touch zoom/pan (browser handles page; use +/− buttons on canvas for drawing zoom)</td></tr>
+      </tbody></table>
+      <button className="btn" style={{marginTop:14}} onClick={()=>setShowShortcuts(false)}>Close</button>
+    </div></div>}
+
+{!installed && !installDismissed && <div className="install-banner no-print" role="region" aria-label="Install ARQORA">
+      <div style={{flex:1}}><strong>Install ARQORA like a real app</strong><div className="muted small">Full-screen, home-screen icon, works offline. Still 100% on-device — no account.</div></div>
+      <button className="btn small" onClick={doInstall}>Install ARQORA</button>
+      <button className="btn small secondary" onClick={dismissInstall}>Later</button>
+    </div>}
+    {toast && <div className="toast" role="status" aria-live="polite">{toast}</div>}
+  </div></LangProvider>;
+}
+
+function Landing({onEnter,onDemo,onInstall,canInstall,installed,platform}:{onEnter:()=>void;onDemo:()=>void;onInstall:()=>void;canInstall:boolean;installed:boolean;platform:string}){
+  const feats:[View,string,string][]=[
+    ['trace','Trace','Photograph a hand drawing → straighten → clean → editable vector lines.'],
+    ['draw','Draw','Precise architectural vector studio: layers, snapping, dimensions, hatches.'],
+    ['ortho','Orthographic Lab','First/third-angle views, hidden lines, sections, conflict checks, 3D.'],
+    ['sheets','Sheets','A0–A4 publisher with title blocks, print preflight, true-scale PDF at 100%.'],
+    ['review','Jury Review','Present full-screen with a timer, score with a rubric, export the jury report.'],
+    ['portfolio','Arch Profile','Best-works portfolio with auto skills and achievements.'],
+    ['campus','Campus','Your college, name and subjects — auto-filled on every title block.'],
+    ['learn','Learn','Six tiny guided lessons. No hard words, ticks as you finish.'],
+  ];
+  return <div style={{minHeight:'100dvh',background:'#ffffff',color:'#111111'}}>
+    <header style={{position:'sticky',top:0,zIndex:50,background:'rgba(255,255,255,0.92)',backdropFilter:'blur(10px)',borderBottom:'1px solid #ececec'}}>
+      <div style={{maxWidth:1120,margin:'0 auto',padding:'14px 20px',display:'flex',alignItems:'center',gap:16}}>
+        <strong style={{fontSize:20,letterSpacing:'0.14em'}}>ARQORA</strong><span className="muted small" style={{display:'none'}}>Website</span>
+        <span style={{flex:1}}/>
+        <nav aria-label="Landing" style={{display:'flex',gap:18}} className="row wrap landing-links">
+          <a href="#features">Features</a><a href="#how">How it works</a><a href="#install">Install</a><a href="#faq">FAQ</a>
+        </nav>
+        <button className="btn" onClick={onEnter}>Open ARQORA →</button>
+      </div>
+    </header>
+    <main style={{maxWidth:1120,margin:'0 auto',padding:'56px 20px 80px'}}>
+      <p className="muted" style={{letterSpacing:'0.18em',fontWeight:700,fontSize:12}}>ARCHITECTURE DESIGN · DRAFTING · PRESENTATION</p>
+      <h1 style={{fontSize:'clamp(38px,6.4vw,68px)',lineHeight:1.04,margin:'10px 0 16px'}}>From hand sketch<br/>to <span className="serif-accent">architectural reality.</span></h1>
+      <p style={{fontSize:19,color:'#525252',maxWidth:760,lineHeight:1.6,margin:0}}>Photograph a hand-drawn plan and turn it into editable vectors. Draw precisely at 1:50. Check orthographic views. Present to a jury. Print a verified sheet. All on your phone — offline, free, no account.</p>
+      <div className="row wrap" style={{marginTop:26}}>
+        <button className="btn" style={{minHeight:56,padding:'14px 28px',fontSize:17}} onClick={onEnter}>Open ARQORA app →</button>
+        <button className="btn secondary" style={{minHeight:56,padding:'14px 24px',fontSize:16}} onClick={onDemo}>Try the demo house</button>
+        {!installed && <button className="btn secondary" style={{minHeight:56,padding:'14px 24px',fontSize:16}} onClick={onInstall}>Install ARQORA</button>}
+        {installed && <span className="chip ok" style={{fontSize:13,padding:'10px 14px'}}>✓ Installed on this device</span>}
+      </div>
+      <div className="row wrap" style={{marginTop:22,gap:8}} aria-label="Highlights">
+        {['Works offline','Runs on 2 GB phones','English only, simple words','No account · your files stay yours','Free forever'].map(x=><span key={x} className="chip">{x}</span>)}
+      </div>
+      <div className="blueprint-bg" style={{marginTop:36,border:'1px solid #E9E3D6',borderRadius:16,padding:'18px 18px 10px'}} aria-hidden="true">
+        <svg viewBox="0 0 860 360" style={{width:'100%',height:'auto',display:'block'}} role="img" aria-label="Line drawing of a house plan and elevation">
+          <g fill="none" stroke="#1C1B17" strokeWidth="2">
+            <rect x="60" y="60" width="300" height="200"/>
+            <line x1="200" y1="60" x2="200" y2="260"/><line x1="200" y1="170" x2="360" y2="170"/>
+            <rect x="78" y="76" width="52" height="26"/><rect x="250" y="218" width="70" height="14"/>
+            <path d="M200 170 A34 34 0 0 1 234 204" stroke="#B4552D"/>
+            <line x1="60" y1="292" x2="360" y2="292" stroke="#B4552D"/>
+            <line x1="60" y1="284" x2="60" y2="300" stroke="#B4552D"/><line x1="360" y1="284" x2="360" y2="300" stroke="#B4552D"/>
+            <path d="M500 260 L500 130 L590 78 L680 130 L680 260 Z"/>
+            <path d="M478 132 L590 58 L702 132" stroke="#B4552D"/>
+            <rect x="528" y="185" width="42" height="75"/><rect x="615" y="150" width="38" height="42"/>
+            <line x1="500" y1="292" x2="680" y2="292" stroke="#B4552D"/>
+            <line x1="500" y1="284" x2="500" y2="300" stroke="#B4552D"/><line x1="680" y1="284" x2="680" y2="300" stroke="#B4552D"/>
+            <circle cx="770" cy="90" r="26"/><path d="M770 70 L778 92 L770 86 L762 92 Z" fill="#1C1B17"/>
+          </g>
+          <text x="210" y="322" textAnchor="middle" fontFamily="Georgia,serif" fontSize="17" fill="#B4552D">9000</text>
+          <text x="590" y="322" textAnchor="middle" fontFamily="Georgia,serif" fontSize="17" fill="#B4552D">9000 · 3000 high</text>
+          <text x="770" y="132" textAnchor="middle" fontFamily="Georgia,serif" fontSize="15" fill="#1C1B17">N</text>
+          <text x="60" y="40" fontFamily="Georgia,serif" fontSize="15" fill="#7A766C">GROUND FLOOR PLAN — 1:50</text>
+          <text x="500" y="40" fontFamily="Georgia,serif" fontSize="15" fill="#7A766C">SOUTH ELEVATION</text>
+        </svg>
+      </div>
+      <section id="features" style={{marginTop:72,scrollMarginTop:90}}>
+        <h2 style={{fontSize:32,margin:'0 0 8px'}}>Everything in one place</h2>
+        <p className="muted" style={{maxWidth:640}}>One shared project system connects tracing, drawing, projections, sheets, review and your portfolio — no juggling five apps.</p>
+        <div className="grid3" style={{marginTop:22}}>
+          {feats.map(([v,t,d],i)=><button key={t} className="card" style={{textAlign:'left',cursor:'pointer'}} onClick={onEnter}><span style={{fontFamily:'Georgia,serif',fontStyle:'italic',color:'#B4552D',fontSize:15}}>{String(i+1).padStart(2,'0')}</span><h3 style={{marginTop:6}}>{t}</h3><p className="muted" style={{margin:0}}>{d}</p></button>)}
+        </div>
+      </section>
+      <section id="how" style={{marginTop:72,scrollMarginTop:90}}>
+        <h2 style={{fontSize:32,margin:'0 0 22px'}}>How it works</h2>
+        <div className="grid3">
+          {[['1','Make a project','A folder for one whole drawing — lines, photos and sheets together.'],['2','Photo, trace or draw','Straighten a photo of your sheet, or draw directly with precise tools.'],['3','Check, present, print','Preflight checks your sheet (scale, line weights, DPI) before it can be called print-ready.']].map(([n,t,d])=>(
+            <div key={n} className="card"><div className="learn-num" style={{marginBottom:12}}>{n}</div><h3 style={{margin:'0 0 8px'}}>{t}</h3><p className="muted" style={{margin:0}}>{d}</p></div>))}
+        </div>
+      </section>
+      <section id="install" style={{marginTop:72,scrollMarginTop:90}}>
+        <h2 style={{fontSize:32,margin:'0 0 8px'}}>Install it like a real app</h2>
+        <p className="muted">Detected device: <strong>{platform==='ios'?'iPhone/iPad':platform==='android'?'Android':'computer'}</strong>. Pick yours:</p>
+        <div className="grid3" style={{marginTop:18}}>
+          <div className="card"><h3 style={{marginTop:0}}>📱 Android</h3><ol style={{lineHeight:1.9,paddingLeft:20}}><li>Tap <strong>Install ARQORA</strong> below.</li><li>Or Chrome ⋮ → “Install app”.</li><li>Open it from your home screen — full-screen, offline-ready.</li></ol></div>
+          <div className="card"><h3 style={{marginTop:0}}>🍎 iPhone / iPad</h3><ol style={{lineHeight:1.9,paddingLeft:20}}><li>In Safari tap <strong>Share ⬆</strong>.</li><li>Choose <strong>Add to Home Screen</strong>.</li><li>Tap <strong>Add</strong>. (Apple allows only this manual path.)</li></ol></div>
+          <div className="card"><h3 style={{marginTop:0}}>💻 PC / Mac / Linux</h3><ol style={{lineHeight:1.9,paddingLeft:20}}><li>Click the <strong>Install icon</strong> in Chrome/Edge address bar.</li><li>Or tap Install ARQORA below.</li><li>Pin it like any desktop app.</li></ol></div>
+        </div>
+        {!installed && <button className="btn" style={{marginTop:18,minHeight:54,padding:'12px 26px'}} onClick={onInstall}>Install ARQORA {canInstall?'(one tap)':''}</button>}
+      </section>
+      <section id="faq" className="faq" style={{marginTop:72,scrollMarginTop:90}}>
+        <h2 style={{fontSize:32,margin:'0 0 18px'}}>Questions, answered simply</h2>
+        {[['Is ARQORA free? Do I need an account?','Free and account-free. Everything runs in your browser on your device — no sign-up, no uploads.'],['Does it work offline and on old phones?','Yes. Open once with internet, install, then everything works offline. Light mode auto-enables on 2 GB phones.'],['How is this different from CamScanner or Canva?','Scanners give you blurry photos; design apps break your 1:50 scale. ARQORA gives editable vectors at true scale with ISO line weights and print checks.'],['What does the file look like?','Your project saves as one open .arch file (a ZIP). Open it on any device — no lock-in, ever.']].map(([q,a])=><details key={q}><summary>{q}</summary><p className="muted" style={{marginTop:6}}>{a}</p></details>)}
+      </section>
+      <div style={{marginTop:64,textAlign:'center'}}>
+        <h2 style={{fontSize:34}}>Start with one drawing.</h2>
+        <p className="muted">No setup. No account. Your first sheet in minutes.</p>
+        <button className="btn" style={{minHeight:58,padding:'16px 34px',fontSize:18,marginTop:10}} onClick={onEnter}>Open ARQORA →</button>
+      </div>
+    </main>
+    <footer style={{borderTop:'1px solid #ececec',padding:'22px 20px',textAlign:'center'}} className="muted small">ARQORA — From Hand Sketch to Architectural Reality · Offline-first PWA · Your drawings stay on your device</footer>
+  </div>;
+}
+
+function Home({projects,project,open,create,demo,backup,go,mode,canInstall,installed,onInstall,platform}:{projects:ArqoraProject[];project:ArqoraProject|null;open:(id:string)=>void;create:()=>void;demo:()=>void;backup:()=>void;go:(v:View)=>void;mode:string;canInstall?:boolean;installed?:boolean;onInstall?:()=>void;platform?:string}){
+  const t=useT();
+  return <div>
+    <div className="card" style={{marginBottom:16,background:'#ffffff',color:'#111111',border:'1px solid #ececec'}}>
+      <h1 style={{margin:'0 0 6px'}}>{t('home.heroTitle')}</h1>
+      <p style={{opacity:.92,margin:0}}>{t('home.heroSub')}</p>
+      <div className="row wrap" style={{marginTop:14}}>
+        <button className="btn secondary" onClick={create}>+ {t('common.newProject')}</button>
+        <button className="btn secondary" onClick={()=>go('trace')}>{t('home.tracePhoto')}</button>
+        <button className="btn secondary" onClick={()=>go('draw')}>{t('home.startDrawing')}</button>
+        <button className="btn secondary" onClick={demo}>{t('home.demo')}</button>
+      </div>
+    </div>
+    {!project && <div className="card" style={{marginBottom:16}}><h2 style={{marginTop:0}}>{t('home.startHere')}</h2>
+      <div className="big-step" style={{marginBottom:14}}><span className="n">1</span><div><strong>{t('home.step1')}</strong><div className="muted">Like a folder for one drawing.</div><button className="btn" style={{marginTop:8}} onClick={create}>+ Make my project</button></div></div>
+      <div className="big-step" style={{marginBottom:14}}><span className="n">2</span><div><strong>{t('home.step2')}</strong><div className="muted">Use Draw, or Trace with a photo of your paper drawing.</div><div className="row wrap" style={{marginTop:8}}><button className="btn secondary" onClick={()=>go('learn')}>Learn step by step</button></div></div></div>
+      <div className="big-step"><span className="n">3</span><div><strong>{t('home.step3')}</strong><div className="muted">{t('home.step3d')}</div></div></div>
+    </div>}
+    {mode==='beginner' && <div className="card" style={{marginBottom:16}}><button className="btn" onClick={()=>go('learn' as View)}>{t('home.learnCta')}</button> <span className="muted"> No hard words. Tap a lesson and follow along.</span></div>}
+    {false && <div className="card" style={{marginBottom:16}}><h3>Beginner path (5 minutes)</h3><ol style={{lineHeight:1.8}}><li>Create a project above.</li><li>Go to <strong>Trace</strong>, upload a photo, drag the 4 corners, Clean → Generate vectors.</li><li>Open <strong>Draw</strong> to tidy lines.</li><li>Go to <strong>Sheets</strong>, check preflight, print to PDF.</li></ol></div>}
+    <div className="grid3">
+      {[{v:'trace' as View,t:'Trace',d:'Photo → perspective → clean → editable SVG (centreline or poché).'},{v:'ortho' as View,t:'Orthographic Lab',d:'First/third-angle views, conflict & ambiguity checks, 2D↔3D extrusion.'},{v:'draw' as View,t:'Draw (Vector Studio)',d:'Layers, snapping, line weights, hatches, node editing.'},{v:'sheets' as View,t:'Sheets',d:'A0–A4 publisher, title blocks, preflight, grayscale, tiling, print PDF.'},{v:'campus' as View,t:'Campus',d:'Institution + student + subject profiles that auto-fill title blocks.'},{v:'portfolio' as View,t:'Arch Profile (Portfolio)',d:'Best works gallery, auto skills, achievements — jury & placement ready.'},{v:'utilities' as View,t:'Utilities',d:'Scale, area, FSI, stairs, ramps, sun & wind.'}].map(c=>(
+        <button key={c.v} className="card" style={{textAlign:'left',cursor:'pointer'}} onClick={()=>go(c.v)}><h3 style={{marginTop:0}}>{c.t}</h3><p className="muted">{c.d}</p><span className="muted small">Open →</span></button>))}
+    </div>
+
+    <div className="card" style={{marginTop:16}} id="install-arqora">
+      <h2 style={{marginTop:0}}>{installed? '✓ ARQORA is installed on this device' : 'Install ARQORA like a real app — free, offline, no account'}</h2>
+      <p className="muted">Full-screen window, home-screen icon, works without internet after first open. Your drawings stay on your device.</p>
+      <div className="grid3">
+        <div className="panel"><h4>📱 Android</h4><ol style={{lineHeight:1.8,paddingLeft:18}}><li>Tap <strong>Install app</strong> below (or Chrome ⋮ → Install app).</li><li>Confirm “Install”.</li><li>Open ARQORA from your home screen.</li></ol></div>
+        <div className="panel"><h4>🍎 iPhone / iPad</h4><ol style={{lineHeight:1.8,paddingLeft:18}}><li>In Safari tap <strong>Share ⬆</strong>.</li><li>Choose <strong>Add to Home Screen</strong>.</li><li>Tap <strong>Add</strong> — icon appears on your home screen.</li></ol></div>
+        <div className="panel"><h4>💻 PC (Windows / Mac / Linux)</h4><ol style={{lineHeight:1.8,paddingLeft:18}}><li>Click the <strong>Install icon</strong> in Chrome/Edge address bar.</li><li>Confirm “Install”.</li><li>Pin ARQORA from taskbar/dock like any desktop app.</li></ol></div>
+      </div>
+      {!installed && <button className="btn" style={{marginTop:12}} onClick={onInstall}>Install ARQORA</button>}
+      <span className="muted small" style={{marginLeft:10}}>Detected device: {platform==='ios'?'iPhone/iPad':platform==='android'?'Android':'computer'}</span>
+    </div>
+    <div className="card faq" style={{marginTop:16}}>
+      <h2 style={{marginTop:0}}>Questions, answered simply</h2>
+      {[
+        ['Is ARQORA free? Do I need an account?','Free and account-free. It runs entirely in your browser on your device — no sign-up, no uploads, no cloud needed for drawing.'],
+        ['Does it work offline?','Yes. Open it once with internet, install it, and everything (trace, draw, sheets, print) works offline. Updates need internet once.'],
+        ['Will it run on my old phone?','Yes — that is the point. Light mode auto-enables on 2 GB phones: smaller photos, less memory, studios load only when you open them.'],
+        ['What is a .arch file?','Your whole project saved as one portable file. Open it on phone or computer later — your file, no lock-in. Export backups regularly.'],
+        ['Can faculty review my work?','Yes: Review gives stamped comments, a portable review file, jury presentation mode with timer + rubric scoring, and a printable jury report.'],
+        ['Is my drawing “print-ready” automatically?','Sheets checks line weights, DPI, title block, scale and more before you export. It only says Ready when checks pass — warnings need your acknowledgement, exactly as a careful studio would.'],
+      ].map(([q,a])=><details key={q}><summary>{q}</summary><p className="muted" style={{marginTop:6}}>{a}</p></details>)}
+    </div>
+    {(()=>{ let due=false; try{ const t=JSON.parse(localStorage.getItem('arqora:last-export')||'0'); due=projects.length>0 && (Date.now()-t>7*24*3600*1000); }catch{} return due? <div className="card" style={{marginTop:16}}><h3>A friendly backup reminder</h3><p className="muted">Your drawings live on this device. A .arch backup keeps them safe if the browser clears storage. Takes one tap.</p><button className="btn" onClick={backup} disabled={!project}>{project? 'Export current project (.arch)':'Open a project first, then export'}</button></div>:null; })()}
+    <div className="card" style={{marginTop:16}}><h3>{t('home.recent')}</h3>
+      {projects.length===0? <><p className="muted">{t('home.noProjects')}</p><button className="btn" onClick={create}>{t('home.createFirst')}</button></>:
+      <div className="grid3">{projects.slice(0,6).map(p=><button key={p.id} className="card" style={{textAlign:'left'}} onClick={()=>open(p.id)}><strong>{p.name}</strong><div className="muted small">{p.shapes.length} shapes · {new Date(p.updatedAt).toLocaleDateString()}<br/>{project?.id===p.id?'Currently open':'Click to open'}</div></button>)}</div>}
+    </div>
+  </div>;
+}
+function Projects({projects,currentId,open,remove,create,importF,exportP,notify}:{projects:ArqoraProject[];currentId?:string;open:(id:string)=>void;remove:(id:string)=>void;create:()=>void;importF:()=>void;exportP:(p:ArqoraProject)=>void;notify?:(m:string)=>void}){
+  const t=useT();
+  const [q,setQ]=useState('');
+  const list=projects.filter(p=>p.name.toLowerCase().includes(q.toLowerCase()));
+  return <div><div className="card">
+    <div className="row wrap"><h2 style={{margin:0,flex:1}}>{t('projects.title')}</h2><button className="btn" onClick={create}>+ New</button><button className="btn secondary" onClick={importF}>{t('projects.import')}</button><button className="btn secondary" onClick={async()=>{ downloadBlob(await exportAllArchZip(projects), 'arqora-all-projects-backup.zip'); notify?.('Backup ZIP downloaded — one .arch per project inside.'); }}>Backup all (.zip)</button></div>
+    <input placeholder={t('projects.search')} value={q} onChange={e=>setQ(e.target.value)} style={{marginTop:12}} aria-label="Search projects"/>
+    <p className="muted small">Stored on this device (offline). Export .arch for backup / moving between phone &amp; desktop. Storage can be evicted by the browser — backups matter.</p>
+    {list.length===0? <p className="muted">{t('projects.empty')}</p>:
+    <div style={{marginTop:14,display:'flex',flexDirection:'column',gap:10}}>{list.map(p=>(
+      <div key={p.id} className="row wrap" style={{border:'1px solid var(--border)',borderRadius:12,padding:14}}>
+        <div style={{flex:1,minWidth:200}}><strong>{p.name}</strong> {p.id===currentId&&<span className="chip ok">open</span>}<div className="muted small">{p.shapes.length} shapes · {p.pages.length} sheet(s) · Updated {new Date(p.updatedAt).toLocaleString()} · r{p.revision}</div></div>
+        <button className="btn small" onClick={()=>open(p.id)}>{t('projects.open')}</button>
+        <button className="btn small secondary" onClick={()=>exportP(p)}>{t('projects.export')}</button>
+        <button className="btn small danger" onClick={()=>remove(p.id)}>{t('projects.delete')}</button>
+      </div>))}</div>}
+  </div></div>;
+}
+function FeedbackBox(){
+  const [txt,setTxt]=useState('');
+  const [feedbackList,setFeedbackList]=useState<any[]>([]); const fbRef=React.useRef<HTMLInputElement>(null);
+  const send=()=>{
+    const payload={ type:'arqora-feedback', version:'1.0.2', createdAt:new Date().toISOString(), text:txt, device:{ userAgent:navigator.userAgent, screen:`${window.innerWidth}x${window.innerHeight}`, deviceMemory:(navigator as any).deviceMemory??null, cores:navigator.hardwareConcurrency??null, lang:navigator.language }, perf:getPerfSettings() };
+    const b=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}); downloadBlob(b,'arqora-feedback.json'); setTxt('');
+  };
+  return <div style={{marginTop:12}}><label>Send feedback (downloads a file — share it with your teacher/developer)</label>
+    <textarea rows={3} value={txt} onChange={e=>setTxt(e.target.value)} placeholder="What worked? What was confusing? Which phone? e.g. Trace a photo was hard on my Redmi…"/>
+    <button className="btn small secondary" style={{marginTop:6}} onClick={send} disabled={!txt.trim()}>Download feedback file</button>
+    <span className="muted small"> Nothing is sent anywhere automatically — no account, no tracking.</span>
+    <div style={{marginTop:10}}><button className="btn small secondary" onClick={()=>fbRef.current?.click()}>Read feedback files (teacher view)</button>
+    <input ref={fbRef} type="file" accept=".json,application/json" multiple hidden onChange={async e=>{ const files=Array.from(e.target.files||[]); const items:any[]=[]; for(const f of files){ try{ items.push(JSON.parse(await f.text())); }catch{} } setFeedbackList(prev=>[...prev,...items]); e.target.value=''; }}/>
+    {feedbackList.length>0 && <div style={{marginTop:8,display:'flex',flexDirection:'column',gap:6}}>{feedbackList.map((f,i)=><div key={i} className="small" style={{border:'1px solid var(--border)',borderRadius:8,padding:8}}><strong>{f.text}</strong><div className="muted">{f.device?.userAgent?.slice(0,60)} · cores {f.device?.cores??'?'} · RAM {f.device?.deviceMemory??'?'}GB · {new Date(f.createdAt).toLocaleString()}</div></div>)}</div>}</div></div>;
+}
+function StorageInfo(){
+  const [info,setInfo]=useState<{usedMB:number;quotaMB:number}|null>(null);
+  useEffect(()=>{ storageEstimate().then(setInfo).catch(()=>{}); },[]);
+  const pct = info&&info.quotaMB>0? info.usedMB/info.quotaMB:0;
+  return <p className="muted small">{pct>0.8 && <strong style={{color:'var(--danger)'}}>⚠ Storage over 80% full — export .arch backups soon! </strong>}This device storage: {info? <><strong>{info.usedMB.toFixed(1)} MB used</strong> of {info.quotaMB.toFixed(0)} MB available</> : 'measuring…'} · Fast OPFS storage: <strong>{opfsAvailable()?'supported ✓':'not on this browser (IndexedDB fallback active)'}</strong>. Export .arch backups — browsers can evict site data.</p>;
+}
+function Settings({theme,setTheme,mode,setMode,perfMode,perfReason,perfLight,onPerf,textSize,setTextSize,notify,shortcuts,exportAll}:{theme:Theme;setTheme:(t:Theme)=>void;mode:Mode;setMode:(m:Mode)=>void;perfMode:PerfMode;perfReason:string;perfLight:boolean;onPerf:(m:PerfMode)=>void;textSize:number;setTextSize:(n:number)=>void;notify:(m:string)=>void;shortcuts:()=>void;exportAll:()=>void}){
+  const {lang,setLang,t}=useLang();
+  const [sq,setSq]=useState('');
+  const showCard=(words:string)=> !sq || words.toLowerCase().includes(sq.toLowerCase());
+  return <div><input placeholder="Search settings… (theme, speed, backup, shortcuts)" value={sq} onChange={e=>setSq(e.target.value)} aria-label="Search settings" style={{marginBottom:12}}/><div className="grid2">
+    <div className="card" style={{display:showCard('theme appearance mode language text size performance speed')?'':'none'}}><h3>{t('settings.appearance')}</h3>
+      <label>{t('settings.theme')}<select value="light" disabled aria-label="Theme"><option value="light">Minimal White</option></select></label>
+      <label style={{marginTop:10}}>{t('settings.mode')}<select value={mode} onChange={e=>setMode(e.target.value as Mode)}><option value="beginner">{t('settings.easy')}</option><option value="standard">{t('settings.standard')}</option><option value="advanced">{t('settings.pro')}</option></select></label>
+      <label style={{marginTop:10}}>{t('settings.textSize')} ({textSize}px)<input type="range" min={13} max={20} value={textSize} onChange={e=>setTextSize(+e.target.value)}/></label>
+      <p className="muted small">Preferences are remembered on this device.</p>
+      <label style={{marginTop:14}}>{t('settings.phoneSpeed')}<select value={perfMode} onChange={e=>onPerf(e.target.value as PerfMode)}><option value="auto">Automatic (recommended)</option><option value="light">Light — for 2 GB phones (smaller photos, less memory)</option><option value="full">Full quality — bigger phones / computers</option></select></label>
+      <p className="muted small">{perfReason} Currently: <strong>{perfLight?'Light':'Full'}</strong>. Studios load only when you open them, and everything runs on your device — no server does your drawing.</p>
+    </div>
+    <div className="card" style={{display:showCard('help data backup shortcuts export feedback storage')?'':'none'}}><h3>Help &amp; data</h3>
+      <div className="row wrap"><button className="btn secondary" onClick={shortcuts}>Keyboard shortcuts</button><button className="btn secondary" onClick={exportAll}>Export all projects (JSON backup)</button></div>
+      <p className="muted small" style={{marginTop:12}}>Offline: after first online visit the app shell is cached by the service worker and works without connection. New app updates need connectivity once. Projects are local files you control — no account, no uploads.</p>
+      <div className="muted small" style={{marginTop:8}}><strong>iPhone/iPad:</strong> tap Share → “Add to Home Screen”. <strong>Android/Chrome:</strong> use the Install banner when it appears, or browser menu → Install app.</div>
+      <FeedbackBox/>
+      <h4>Getting help in-app</h4><ul className="muted small" style={{lineHeight:1.7}}><li>Every tool button shows a one-line hint when selected.</li><li>Trace: “Your drawing has not been calibrated yet” appears until you pick two points.</li><li>Sheets preflight explains each warning in plain language.</li></ul>
+      <button className="btn small secondary" onClick={()=>notify('Tip dismissed for this session. Guidance hints can be ignored — they never change your geometry.')}>Dismiss tips (session)</button>
+    </div></div></div>;
+}
