@@ -185,3 +185,12 @@
 - Trace 1-tap site measure: after 1-line calibration, auto-dimensions every traced room (longest wall in m + floor area m²/ft²-labelled text) using calibration factor (fallbacks to drawing scale, labelled).
 - DXF export already shipped in 2.6.0 (AutoCAD bridge) — unchanged.
 - Tests: 84 pass.
+
+## 2.8.0 — Pan-India 3-tier rules engine + live audit trails + tamper-evident stamp
+- Tier 1 National Baseline (NBC 2016 reference values: riser ≤190, tread ≥250, ramp 1:12, BIS SP 46/ISO drafting refs, URDPFI note) as fallback defaults.
+- Tier 2 State presets (one-click): Tamil Nadu TNCDBR 2019, Maharashtra UDCPR, Delhi MPD/UBBL, Karnataka, Kerala KMBR/KPBR, Custom blank — indicative values clearly labelled "verify against official byelaw"; source+version stored per preset.
+- Tier 3 Edit & Lock overrides: every parameter (max FSI, ground coverage, front/rear/side setbacks, OSR %, riser/tread limits, ramp) editable ✎ inline; editing marks the profile Custom Edited; save named custom rulesets locally, export/import JSON to share with class/office.
+- Live Audit Trail drawers (🧮 Show Math) on FSI, Staircase and Ramp: step-by-step arithmetic, rule applied with source, PASS/FAIL remaining margin — no black-box numbers.
+- Sheets: "Insert Compliance Audit Block" stamps a vector Area Statement & Compliance Audit table (plot, setbacks, coverage, FSI, stair/ramp checks, timestamp, override flag) using the latest Utilities audit summary.
+- Tamper-evident stamp: Ruleset name (Unmodified/Custom Edited) + 6-char audit hash (sensitive low-bits djb2 over summary+ruleset) — any edited value changes the hash.
+- Tests: 89 pass (rules math: FSI 480/300=1.60 FAIL vs 1.50, setback footprint, tier fallback, hash sensitivity).

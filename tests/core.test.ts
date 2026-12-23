@@ -461,3 +461,30 @@ describe('class preset + fit simulator + site measure',()=>{
     expect(r.longestM).toBeCloseTo(3,5); expect(r.areaM2).toBeCloseTo(6,5);
   });
 });
+
+import { computeCompliance, effectiveRuleset, withEdits, STATE_PRESETS, auditHash } from '../src/core/rulesets';
+describe('pan-india rules engine',()=>{
+  it('preset list covers TN MH DL KA KL + blank custom',()=>{
+    const ids=STATE_PRESETS.map(r=>r.id); expect(ids).toEqual(expect.arrayContaining(['tn','mh','dl','ka','kl','custom-blank']));
+  });
+  it('FSI 480/300 = 1.60 with PASS vs TN max 1.5? -> FAIL by .10 honest math',()=>{
+    const tn=STATE_PRESETS[0]; const c=computeCompliance(20,15,480,tn);
+    expect(c.plotAreaM2).toBe(300); expect(c.achievedFSI).toBeCloseTo(1.6);
+    expect(c.fsiStatus).toContain('FAIL');
+  });
+  it('setbacks shrink buildable footprint',()=>{
+    const tn=STATE_PRESETS[0]; const c=computeCompliance(20,15,300,tn);
+    expect(c.buildableW).toBeCloseTo(18); // 20 - 2*1.0 side
+    expect(c.buildableD).toBeCloseTo(12.5); // 15 -1.5 -1.0
+  });
+  it('tier fallback: blank custom inherits NBC riser/tread/ramp',()=>{
+    const blank=STATE_PRESETS.find(r=>r.id==='custom-blank')!; const e=effectiveRuleset(blank);
+    expect(e.riserMaxMm).toBe(190); expect(e.treadMinMm).toBe(250); expect(e.rampDenominator).toBe(12); expect(e.maxFSI).toBeNull();
+  });
+  it('edits mark custom and hash changes with values',()=>{
+    const edited=withEdits(STATE_PRESETS[0],{maxFSI:2.0});
+    expect(edited.customEdited).toBe(true); expect(edited.tier).toBe(3);
+    expect(auditHash({f:1.6})).not.toBe(auditHash({f:1.5}));
+    expect(auditHash({f:1.6})).toBe(auditHash({f:1.6}));
+  });
+});

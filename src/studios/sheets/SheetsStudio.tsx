@@ -7,6 +7,7 @@ import { STANDARDS, getAllStandards } from '../../standards/profiles';
 import { useT } from '../../core/i18n';
 import ProjectionSymbol from '../../components/ProjectionSymbol';
 import { getPerfSettings, loadImg, drawDownscaled } from '../../core/perf';
+import { loadAuditSummary, auditHash } from '../../core/rulesets';
 
 interface Props { project: ArqoraProject; institutions: Institution[]; update:(fn:(p:ArqoraProject)=>ArqoraProject)=>void; notify:(m:string)=>void; }
 
@@ -97,6 +98,30 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
   const printRef=useRef<HTMLDivElement>(null);
 
   const setPage=(patch:any)=>update(p=>({...p,pages:p.pages.map(x=>x.id===page.id?{...x,...patch}:x)}));
+  const insertAuditBlock = () => {
+    const sum = loadAuditSummary();
+    const rows: [string, string][] = sum ? [
+      ['Plot area', `${sum.plotAreaM2.toFixed(0)} m²`],
+      ['Built-up area', `${sum.builtUpM2.toFixed(0)} m²`],
+      ['Achieved FSI', `${sum.achievedFSI.toFixed(2)} (max ${sum.maxFSI ?? 'not set'})`],
+      ['Ground coverage', `${sum.groundCoveragePct.toFixed(1)}% (max ${sum.maxCoveragePct ?? 'not set'}%)`],
+      ['Open space (OSR)', `${sum.osrProvidedPct.toFixed(1)}% provided (min ${sum.osrRequiredPct ?? 'not set'}%)`],
+      ['Setbacks F/R/S (m)', `${sum.frontSetbackM ?? '—'} / ${sum.rearSetbackM ?? '—'} / ${sum.sideSetbackM ?? '—'}`],
+      ['Stair check', sum.stairCheck], ['Ramp check', sum.rampCheck],
+    ] : [ ['Plot area', 'Set values in Utilities → Rules engine first'], ['Status', 'Example block — edit numbers in Utilities'] ];
+    const hash = sum?.hash || auditHash({ p: project.id, t: Date.now(), rows });
+    const X = 300, Y = 300, W = 2800, RH = 150;
+    const mkT = (t: string, x: number, y: number, size = 74, bold = false) => ({ id: uid(), kind: 'text' as const, layerId: 'text', name: t.slice(0, 28), points: [{ x, y }, { x: x + 1600, y }], stroke: '#1C1B17', strokeWidthMm: 0.25, fill: 'none', fillOpacity: 1, opacity: 1, dash: '', text: t, fontSizeMm: size, fontWeight: bold ? 700 : undefined } as any);
+    const shapes: any[] = [];
+    shapes.push({ id: uid(), kind: 'rect', layerId: 'walls', name: 'Audit Table Border', points: [{ x: X, y: Y }, { x: X + W, y: Y + RH * (rows.length + 3) }], stroke: '#1C1B17', strokeWidthMm: 2.5, fill: '#FFFFFF', fillOpacity: 1, opacity: 1, dash: '' });
+    shapes.push(mkT('AREA STATEMENT & COMPLIANCE AUDIT', X + 60, Y + 105, 92));
+    rows.forEach(([k, v], i) => { shapes.push(mkT(k, X + 60, Y + 105 + (i + 1) * RH, 66)); shapes.push(mkT(': ' + v, X + 1250, Y + 105 + (i + 1) * RH, 66)); shapes.push({ id: uid(), kind: 'line', layerId: 'construction', name: 'Audit row rule', points: [{ x: X + 30, y: Y + 105 + (i + 1) * RH + 38 }, { x: X + W - 30, y: Y + 105 + (i + 1) * RH + 38 }], stroke: '#9A958A', strokeWidthMm: 0.7, fill: 'none', fillOpacity: 1, opacity: 1, dash: '' }); });
+    const stampY = Y + 105 + (rows.length + 1) * RH;
+    shapes.push(mkT(`Ruleset: NBC 2016 + ${sum?.rulesetName || 'No ruleset set'} (${sum?.customEdited ? 'Custom Edited by User' : 'Unmodified preset'}${sum?.indicative ? ' · indicative values' : ''})`, X + 60, stampY, 58));
+    shapes.push(mkT(`Audit Hash #${hash} · Calculated offline in ARQORA · ${new Date().toLocaleString()}`, X + 60, stampY + RH, 58));
+    update(pr => ({ ...pr, shapes: [...pr.shapes, ...shapes], pages: pr.pages.map(pg => pg.id === page.id ? { ...pg, shapeIds: [...new Set([...(pg.shapeIds || []), ...shapes.map(x => x.id)])] } : pg) }));
+    notify('Compliance audit block stamped on this sheet (hash #' + hash + '). ' + (sum ? '' : 'Tip: set plot/FSI values in Utilities for a filled-in block.'));
+  };
   const addTemplate=(kind: string) => {
     const mkText = (t: string, x: number, y: number, size = 90, align: any = 'left', bw?: number) => ({ id: uid(), kind: 'text' as const, layerId: 'text', name: t.slice(0, 24), points: [{ x, y }, { x: x + (bw || 1200), y }], stroke: '#1C1B17', strokeWidthMm: 0.25, fill: 'none', fillOpacity: 1, opacity: 1, dash: '', text: t, fontSizeMm: size, textAlign: align, textBoxWmm: bw });
     const ph = (label: string, xMm: number, yMm: number, wMm: number, pgId: string, hMm = 160): PlacedImage => ({ id: uid(), name: label, dataUrl: placeholderImage(label, wMm, hMm), xMm, yMm, wMm, hMm: wMm * 0.62, pageId: pgId, opacity: 1 });
@@ -225,6 +250,7 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
           <button className="btn small secondary" onClick={()=>addTemplate('site')}>Site Analysis Grid</button>
           <button className="btn small secondary" onClick={()=>addTemplate('ortho')}>Orthographic Sheet</button>
           <button className="btn small secondary" onClick={()=>addTemplate('portfolio')}>Portfolio Spread</button>
+          <button className="btn small" onClick={insertAuditBlock}>🧾 Insert Compliance Audit Block</button>
         </span>
       </div>
     </div>

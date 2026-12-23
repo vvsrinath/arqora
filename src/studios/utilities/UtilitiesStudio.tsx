@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { ArqoraProject } from '../../core/model/types';
+import { TIER1, STATE_PRESETS, loadCustomRulesets, saveCustomRulesets, loadActiveRulesetId, saveActiveRulesetId, findRuleset, effectiveRuleset, computeCompliance, withEdits, blankCustom, auditHash, saveAuditSummary, type Ruleset } from '../../core/rulesets';
 import { makeShape } from '../../core/model/types';
 import { useT } from '../../core/i18n';
 
@@ -55,6 +56,19 @@ export default function UtilitiesStudio({project, update, notify}:Props){
   const bestFit = fitRows.rows.filter(r=>r.fits).sort((a,b)=>a.den-b.den)[0];
   const [mergeFiles,setMergeFiles]=useState<{id:string;name:string;buf:ArrayBuffer;size:number}[]>([]);
   const [targetMB,setTargetMB]=useState(10); const [mergeResult,setMergeResult]=useState<string|null>(null);
+  const [rulesetId,setRulesetId]=useState(()=>loadActiveRulesetId());
+  const [customSaved,setCustomSaved]=useState<Ruleset[]>(()=>loadCustomRulesets());
+  const [ruleDraft,setRuleDraft]=useState<Ruleset>(()=>findRuleset(loadActiveRulesetId()));
+  const [showAudit,setShowAudit]=useState<Record<string,boolean>>({});
+  const [plotW,setPlotW]=useState(15); const [plotD,setPlotD]=useState(20);
+  const eff = effectiveRuleset(ruleDraft);
+  const compliance = computeCompliance(plotW, plotD, built, ruleDraft);
+  const selectRuleset=(id:string)=>{ const r=findRuleset(id); setRulesetId(id); saveActiveRulesetId(id); setRuleDraft({...r}); };
+  const editParam=(k:keyof Ruleset, v:string)=>{ setRuleDraft(r=>withEdits(r,{[k]: v===''? null : +v} as Partial<Ruleset>)); };
+  const saveAsCustom=()=>{ const copy:Ruleset={...ruleDraft, id:'custom-'+Math.random().toString(36).slice(2,8), tier:3, name: ruleDraft.name.includes('My')? ruleDraft.name : 'My ruleset — '+ruleDraft.name, customEdited:true}; const list=[...customSaved,copy]; setCustomSaved(list); saveCustomRulesets(list); setRulesetId(copy.id); saveActiveRulesetId(copy.id); setRuleDraft(copy); notify('Custom ruleset saved on this device: '+copy.name); };
+  const exportRuleset=()=>{ const b=new Blob([JSON.stringify(ruleDraft,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='arqora-ruleset.json'; a.click(); notify('Ruleset JSON downloaded — share it with your class/team.'); };
+  // persist audit summary whenever inputs change (Sheets stamp reads this)
+  useEffect(()=>{ const sum={rulesetName:ruleDraft.name, source:ruleDraft.source, customEdited:!!ruleDraft.customEdited, indicative:ruleDraft.indicative, plotAreaM2:compliance.plotAreaM2, builtUpM2:built, achievedFSI:compliance.achievedFSI, maxFSI:eff.maxFSI, groundCoveragePct:compliance.groundCoveragePct, maxCoveragePct:eff.groundCoveragePct, osrProvidedPct:compliance.osrProvidedPct, osrRequiredPct:eff.osrPct, frontSetbackM:eff.frontSetbackM, rearSetbackM:eff.rearSetbackM, sideSetbackM:eff.sideSetbackM, stairCheck: stair.goingOK? 'PASS (2R+T='+stair.going+'mm in 550–700 comfort band)':'CHECK (2R+T='+stair.going+'mm outside 550–700)', rampCheck: 'Ramp 1:'+(rampRise? (rampLen/rampRise).toFixed(1):'—')+' vs required 1:'+(eff.rampDenominator||12), timestamp:new Date().toISOString()}; saveAuditSummary({...sum, hash:auditHash(sum)}); },[plotW,plotD,built,ruleDraft,riser,tread,rampLen,rampRise]);
   const [juris,setJuris]=useState(()=>{ try{ return JSON.parse(localStorage.getItem('arqora:jurisdiction')||'{"name":"","source":"","version":""}'); }catch{ return {name:'',source:'',version:''}; } });
   const saveJuris=(j:any)=>{ setJuris(j); try{localStorage.setItem('arqora:jurisdiction',JSON.stringify(j));}catch{} };
 
@@ -68,6 +82,28 @@ export default function UtilitiesStudio({project, update, notify}:Props){
 
   return <div>
     <div className="card" style={{marginBottom:14}}><h2 style={{marginTop:0}}>{tr('utilities.title')}</h2><p className="muted">Educational calculations with assumptions shown. Jurisdiction-specific regulation profiles (with source + version) must be added by your institution before any “compliance” claim — ARQORA never labels a design legally compliant from these helpers alone.</p></div>
+    <div className="card" style={{marginBottom:14}}>
+      <h3 style={{marginTop:0}}>📐 Rules engine — 3 tiers, pan-India, fully editable</h3>
+      <div className="grid3" style={{gap:12}}>
+        <div className="panel" style={{background:'#FBF8F2'}}><h4>Tier 1 · National baseline</h4><p className="muted small"><strong>{TIER1.name}</strong></p><p className="muted small">{TIER1.source}. Stair riser ≤ {TIER1.riserMaxMm} mm · tread ≥ {TIER1.treadMinMm} mm · ramp 1:{TIER1.rampDenominator} are the fallback defaults when a state preset leaves a value blank. BIS SP 46 / ISO sheet & line conventions are handled in Sheets/Standards.</p></div>
+        <div className="panel" style={{background:'#FBF8F2'}}><h4>Tier 2 · State / municipal presets</h4>
+          <label>Choose your state ruleset<select value={rulesetId} onChange={e=>selectRuleset(e.target.value)}>{[...STATE_PRESETS, ...customSaved].map(r=><option key={r.id} value={r.id}>{r.name}{r.tier===3?' (custom)':''}</option>)}</select></label>
+          <p className="muted small">{ruleDraft.source||'No source recorded — add it when you edit.'} {ruleDraft.version? `· ${ruleDraft.version}`:''} {ruleDraft.indicative && <strong>· Indicative starting values — verify against the official byelaw & zone before relying on them.</strong>}</p>
+          <button className="btn small secondary" onClick={()=>{ const b=blankCustom(); const list=[...customSaved,b]; setCustomSaved(list); saveCustomRulesets(list); setRulesetId(b.id); saveActiveRulesetId(b.id); setRuleDraft(b); notify('Blank custom template loaded — fill in your municipality numbers.'); }}>+ Blank custom template</button>
+        </div>
+        <div className="panel" style={{background:'#FBF8F2'}}><h4>Tier 3 · Edit &amp; lock your overrides ✎</h4>
+          <label>Profile name<input value={ruleDraft.name} onChange={e=>setRuleDraft(r=>({...r,name:e.target.value,customEdited:true}))}/></label>
+          <div className="grid2" style={{gap:6,marginTop:6}}>
+            {([['maxFSI','Max FSI'],['groundCoveragePct','Ground coverage %'],['frontSetbackM','Front setback (m)'],['rearSetbackM','Rear setback (m)'],['sideSetbackM','Side setback (m)'],['osrPct','OSR %'],['riserMaxMm','Stair riser max (mm)'],['treadMinMm','Stair tread min (mm)'],['rampDenominator','Ramp 1 : x']] as [keyof Ruleset,string][]).map(([k,lab])=>(
+              <div key={k}><label>✎ {lab}</label><input type="number" step="any" value={(ruleDraft[k] as any)??''} placeholder={String((TIER1 as any)[k]??'—')} onChange={e=>editParam(k,e.target.value)}/></div>))}
+          </div>
+          <p className="muted small">Blank = Tier-1 baseline applies. Editing marks this profile <strong>Custom Edited</strong> and stamps every audit with it.</p>
+          <div className="row wrap"><button className="btn small" onClick={saveAsCustom}>Save as my ruleset</button><button className="btn small secondary" onClick={exportRuleset}>Export JSON</button>
+          <label className="btn small secondary" style={{cursor:'pointer'}}>Import JSON<input type="file" accept=".json,application/json" hidden onChange={async e=>{ const f=e.target.files?.[0]; if(!f) return; try{ const j=JSON.parse(await f.text()); if(!j?.name) throw new Error('no name'); const copy={...j,id:'custom-'+Math.random().toString(36).slice(2,8),tier:3 as const,customEdited:true}; const list=[...customSaved,copy]; setCustomSaved(list); saveCustomRulesets(list); setRulesetId(copy.id); saveActiveRulesetId(copy.id); setRuleDraft(copy); notify('Imported ruleset: '+copy.name); }catch{ notify('That file is not a valid ARQORA ruleset JSON.'); } e.target.value=''; }}/></label></div>
+        </div>
+      </div>
+      <p className="muted small" style={{marginTop:8}}>Active: <strong>{ruleDraft.name}</strong> {ruleDraft.customEdited? <span className="chip warn">Custom Edited by User</span>: <span className="chip ok">Unmodified preset</span>} {ruleDraft.indicative && <span className="chip warn">Indicative values — verify</span>}</p>
+    </div>
     <div className="grid3">
       <div className="panel" style={{borderColor: bestFit? '#7A9B7E':'#E7C9C0'}}><h4>🎯 Will it fit? — exam sheet simulator</h4>
         <p className="muted small">Wrong scale = ruined exam sheet. Enter your drawing and sheet — green is the largest scale that fits inside the border + title block.</p>
@@ -100,7 +136,19 @@ export default function UtilitiesStudio({project, update, notify}:Props){
         <label>Plot area (m²)</label><input type="number" value={plot} onChange={e=>setPlot(+e.target.value)}/>
         <label style={{marginTop:8}}>Total built-up (all floors, m²)</label><input type="number" value={built} onChange={e=>setBuilt(+e.target.value)}/>
         <p style={{marginTop:10}}>FSI = <strong>{fsi.far.toFixed(2)}</strong> ({fsi.fsiPercent.toFixed(0)}%)</p>
+        <div className="grid2" style={{gap:8,marginTop:6}}><div><label>Plot width (m)</label><input type="number" value={plotW} onChange={e=>setPlotW(Math.max(0,+e.target.value||0))}/></div><div><label>Plot depth (m)</label><input type="number" value={plotD} onChange={e=>setPlotD(Math.max(0,+e.target.value||0))}/></div></div>
         <p className="muted small">Educational only. Exclusions (staircase headroom, mumty, balconies…) are jurisdiction-specific — check your municipal byelaw profile.</p>
+        <button className="btn small secondary" onClick={()=>setShowAudit(v=>({...v,fsi:!v.fsi}))} aria-expanded={!!showAudit.fsi}>🧮 Show Math / Audit</button>
+        {showAudit.fsi && <div className="small" style={{marginTop:8,border:'1px solid var(--border)',borderRadius:10,padding:10,background:'var(--surface2)'}}>
+          <div>Plot area = {plotW} × {plotD} = <strong>{compliance.plotAreaM2.toFixed(0)} m²</strong></div>
+          <div>Achieved FSI = Built-up ({built} m²) ÷ Plot ({compliance.plotAreaM2.toFixed(0)} m²) = <strong>{compliance.achievedFSI.toFixed(2)}</strong></div>
+          <div>Rule: Max permissible FSI = <strong>{eff.maxFSI??'not set'}</strong> [{ruleDraft.name} — stack: Tier-3 override → Tier-2 preset → Tier-1]</div>
+          <div>Status: <strong>{compliance.fsiStatus}</strong></div>
+          <div>Buildable footprint = ({plotW} − 2×side {eff.sideSetbackM??0}m) × ({plotD} − front {eff.frontSetbackM??0}m − rear {eff.rearSetbackM??0}m) = <strong>{compliance.buildableW.toFixed(1)} × {compliance.buildableD.toFixed(1)} m</strong></div>
+          <div>Ground coverage = <strong>{compliance.groundCoveragePct.toFixed(1)}%</strong> (max {eff.groundCoveragePct??'not set'}%) — {compliance.coverageStatus}</div>
+          <div>Open space provided ≈ <strong>{compliance.osrProvidedPct.toFixed(1)}%</strong> (min {eff.osrPct??'not set'}%) — {compliance.osrStatus}</div>
+          <div className="muted small">Source: {ruleDraft.source||'—'} {ruleDraft.version} · {ruleDraft.customEdited?'Custom Edited by User':'Unmodified preset'} · Audit Hash #{auditHash({f:compliance.achievedFSI,r:ruleDraft.id,vals:[eff.maxFSI,eff.groundCoveragePct]})}</div>
+        </div>}
         <label style={{marginTop:6}}>Jurisdiction profile (name)<input value={juris.name} onChange={e=>saveJuris({...juris,name:e.target.value})} placeholder="e.g. CMDA / DTCP — Residential zone"/></label>
         <label style={{marginTop:6}}>Source document</label><input value={juris.source} onChange={e=>saveJuris({...juris,source:e.target.value})} placeholder="Byelaw / GO number & year"/>
         <label style={{marginTop:6}}>Version / date</label><input value={juris.version} onChange={e=>saveJuris({...juris,version:e.target.value})} placeholder="e.g. 2019 edition, checked 2026-12"/>
@@ -120,12 +168,23 @@ export default function UtilitiesStudio({project, update, notify}:Props){
         <div className="grid2" style={{gap:8}}><div><label>Riser mm</label><input type="number" value={riser} onChange={e=>setRiser(+e.target.value)}/></div><div><label>Tread mm</label><input type="number" value={tread} onChange={e=>setTread(+e.target.value)}/></div><div><label>Floor height mm</label><input type="number" value={floorH} onChange={e=>setFloorH(+e.target.value)}/></div></div>
         <p style={{marginTop:10}}>2R+T = <strong>{stair.going} mm</strong> {stair.goingOK?<span className="chip ok">comfortable 550–700</span>:<span className="chip warn">outside 550–700 comfort band</span>}<br/>Pitch {stair.pitch.toFixed(1)}° · Risers ≈ {stair.steps} (exact count = floor ÷ riser, adjust riser to divide evenly)</p>
         <p className="muted small">Exact riser = floorHeight ÷ ceil(floor÷target). {(floorH/Math.max(1,stair.steps)).toFixed(1)} mm actual.</p>
+        <button className="btn small secondary" onClick={()=>setShowAudit(v=>({...v,stair:!v.stair}))} aria-expanded={!!showAudit.stair}>🧮 Show Math</button>
+        {showAudit.stair && <div className="small" style={{marginTop:8,border:'1px solid var(--border)',borderRadius:10,padding:10,background:'var(--surface2)'}}>
+          <div>2R+T = 2×{riser} + {tread} = <strong>{stair.going} mm</strong> (comfort band 550–700) — <strong>{stair.goingOK?'PASS':'CHECK'}</strong></div>
+          <div>Riser {riser} mm vs max {eff.riserMaxMm??'—'} mm — <strong>{eff.riserMaxMm===null?'not set': riser<=eff.riserMaxMm?'PASS':'OVER LIMIT'}</strong></div>
+          <div>Tread {tread} mm vs min {eff.treadMinMm??'—'} mm — <strong>{eff.treadMinMm===null?'not set': tread>=eff.treadMinMm?'PASS':'BELOW MINIMUM'}</strong></div>
+          <div className="muted small">Rule: {ruleDraft.name} (Tier-1 NBC baseline fallback) · {ruleDraft.customEdited?'Custom Edited by User':'Unmodified preset'} · Pitch {stair.pitch.toFixed(1)}°</div></div>}
       </div>
       <div className="panel"><h4>7 · Ramp helper</h4>
         <label>Rise mm</label><input type="number" value={rampRise} onChange={e=>setRampRise(+e.target.value)}/>
         <label style={{marginTop:8}}>Going (horizontal) mm</label><input type="number" value={rampLen} onChange={e=>setRampLen(+e.target.value)}/>
         <p style={{marginTop:10}}>Gradient <strong>1:{rampRatio?rampRatio.toFixed(1):'—'}</strong> · {rampPct.toFixed(1)}% · {rampAngle.toFixed(1)}°</p>
         <p className="muted small">Common accessible target 1:12 ≈ 8.33% — verify against NBC / local accessibility rules for your jurisdiction.</p>
+        <button className="btn small secondary" onClick={()=>setShowAudit(v=>({...v,ramp:!v.ramp}))} aria-expanded={!!showAudit.ramp}>🧮 Show Math</button>
+        {showAudit.ramp && <div className="small" style={{marginTop:8,border:'1px solid var(--border)',borderRadius:10,padding:10,background:'var(--surface2)'}}>
+          <div>Gradient = Rise {rampRise} mm ÷ Going {rampLen} mm = 1:{rampRatio? rampRatio.toFixed(1):'—'} ({rampPct.toFixed(1)}%)</div>
+          <div>Required gentler than or equal to 1:{eff.rampDenominator??'—'} — <strong>{eff.rampDenominator===null?'not set': rampRatio>=eff.rampDenominator?'PASS':'STEEPER — FAIL'}</strong></div>
+          <div className="muted small">Rule: {ruleDraft.name} · {ruleDraft.customEdited?'Custom Edited by User':'Unmodified preset'} · Verify landings/widths against the code clause for your occupancy.</div></div>}
       </div>
       <div className="panel"><h4>8 · Sun-path &amp; shadow study</h4>
         <div className="grid3" style={{gap:8}}><div><label>Latitude °</label><input type="number" value={lat} onChange={e=>setLat(+e.target.value)}/></div><div><label>Day of year</label><input type="number" value={doy} onChange={e=>setDoy(+e.target.value)}/></div><div><label>Hour</label><input type="number" value={hour} onChange={e=>setHour(+e.target.value)}/></div></div>
