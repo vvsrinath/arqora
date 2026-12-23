@@ -154,3 +154,9 @@
 - Sheets: direct Export sheet PNG (2000px) alongside SVG + pack ZIP.
 - Verified live: Export menu opens with all four options; PNG click downloads Trace-Test-House.png.
 - Tests: 75 pass (SVG/PNG builder + print HTML).
+
+## 2.4.1 — Audit corrections: real WASM denoise, domain crates, pinch hardening
+- geometry-kernel gains `denoise` (ink-speck removal, Node-verified: 2px speck removed, 64px block kept); Trace fallback path uses WASM denoise. Kernel now 34.4 KB with 8 compute exports.
+- crates/image-processing, sketch-tracer, orthographic-engine, pdf-preflight now contain real tested Rust (10 cargo tests passing) mirroring the shipped algorithms; crates/README.md maps shipped vs native crates.
+- Pinch-zoom hardened: pointercancel clears pinch state; double-click empty canvas fits view (same fit logic as Fit button/Fit-on-open).
+- README "Known limitations" rewritten to current truth (WASM shipped, booleans/hidden-lines/WebGL/pdf.js/Harris/pinch all implemented); stale Milestone-1 claims removed.

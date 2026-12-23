@@ -121,3 +121,12 @@ export async function enhanceWasm(gray: Uint8ClampedArray, w: number, h: number,
   try { const out = readPackedU8(ex, ex.enhance(inp.ptr, inp.bytes, w, h, contrast, brightness)); return out.length === w * h ? new Uint8ClampedArray(out) : null; }
   finally { ex.dealloc(inp.ptr, inp.bytes); }
 }
+
+/** Ink-speck denoise in Rust/WASM. Null → TS fallback. */
+export async function denoiseWasm(binary: Uint8ClampedArray, w: number, h: number, minComponent = 5): Promise<Uint8ClampedArray | null> {
+  const ex = (await loadKernel()) as (KernelExportsImg2 & { denoise?: (ptr: number, len: number, w: number, h: number, min: number) => bigint }) | null;
+  if (!ex?.denoise) return null;
+  const inp = writeU8(ex, binary);
+  try { const out = readPackedU8(ex, ex.denoise(inp.ptr, inp.bytes, w, h, minComponent)); return out.length === w * h ? new Uint8ClampedArray(out) : null; }
+  finally { ex.dealloc(inp.ptr, inp.bytes); }
+}

@@ -22,14 +22,17 @@ Deploy `dist/` to Cloudflare Pages (build command `npm run build`, output `dist`
 - **Shell**: light/dark/system/high-contrast themes, beginner/standard/advanced modes, text size, Ctrl+K palette, shortcuts, mobile bottom nav, PWA service worker.
 
 ## Known limitations (honest)
-- Rust/WASM kernels in `crates/` are scaffolded; current geometry/image kernels are TypeScript (same algorithms port 1:1). Boolean polygon ops, full hidden-line removal, WebGL 3D, auto edge detection and pdf.js import are Phase 6/next steps — UI says so instead of faking them.
-- Projection symbol in title block is a text marker until verified against your institution manual.
-- Mobile pinch-zoom on the Draw canvas uses +/- buttons; page pinch handled by browser.
+- **Rust/WASM:** the shipped kernel (`crates/geometry-kernel` → `public/wasm/geometry.wasm`, 34 KB, rebuilt by `scripts/build-wasm.sh`) compiles and runs in-browser: Douglas–Peucker simplify, polygon area, path length, Sauvola, Bradley, enhance, Zhang–Suen thinning, denoise — every one Node-verified against the built .wasm, with identical TypeScript fallbacks when WASM is unavailable. The sibling crates (`image-processing`, `sketch-tracer`, `orthographic-engine`, `pdf-preflight`) hold tested native mirrors of the same algorithms (10 cargo tests); the app loads the geometry-kernel WASM.
+- **Booleans** run via lazy `polygon-clipping`; **hidden lines** are occlusion-sampled dashed edges; **3D** is a lazy raw-WebGL viewer with the SVG isometric as fallback when WebGL is unavailable.
+- **PDF import** uses lazy pdf.js (multi-page, excluded from precache, runtime-cached); **auto paper-corner detection** is Harris-based with manual drag fallback.
+- **Pinch-zoom**: two-finger pinch + pan on the Draw canvas (plus wheel/buttons/double-click fit).
+- Projection symbol artwork follows the standard truncated-cone arrangement (mirrored per angle) but must still be **verified against your institution manual** before claiming compliance.
+- PDF compression uses object streams (no rasterisation), so photo-heavy PDFs may stay large — export vectors from Sheets instead.
 
 See `docs/ARCHITECTURE.md`, `CHANGELOG.md`, `docs/FEATURE_CHECKLIST.md`.
 
 ## Hosting (Cloudflare Pages — device-only, no server computes anything)
-ARQORA is a **static site**. `grep -r "fetch(" src` returns nothing: no backend, no account, no uploads. All geometry/image/PDF work runs in the visitor's browser (main thread + future WASM), data lives in IndexedDB/localStorage on that device.
+ARQORA is a **static site**. `grep -r "fetch(" src` returns nothing: no backend, no account, no uploads. All geometry/image/PDF work runs in the visitor's browser (Rust/WASM kernel + Web Workers), data lives in IndexedDB/OPFS/localStorage on that device.
 
 Deploy: Cloudflare Pages → connect repo (or `wrangler pages deploy dist`) · Build `npm run build` · Output `dist` · `wrangler.toml` + `public/_headers`/`_redirects` pin immutable asset caching, no-cache for `index.html`/`sw.js`, and a strict CSP.
 

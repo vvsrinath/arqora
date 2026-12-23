@@ -280,3 +280,32 @@ pub extern "C" fn enhance(ptr: u32, len: u32, w: u32, h: u32, contrast: f32, bri
     } }
     write_u8s(&out)
 }
+
+// ================= Denoise (small ink-component removal) =================
+/// Remove ink (0) connected components smaller than min_component. Input/output u8: 0=ink, 255=paper.
+#[no_mangle]
+pub extern "C" fn denoise(ptr: u32, len: u32, w: u32, h: u32, min_component: u32) -> u64 {
+    let bin = read_u8s(ptr, len);
+    let (w, h) = (w as usize, h as usize);
+    if bin.len() < w * h || w == 0 || h == 0 { return write_u8s(&[]); }
+    let mut out = bin.clone();
+    let mut visited = vec![0u8; w * h];
+    let mut stack: Vec<usize> = Vec::new();
+    for start in 0..w * h {
+        if bin[start] != 0 || visited[start] != 0 { continue; }
+        let mut comp: Vec<usize> = Vec::new();
+        stack.clear(); stack.push(start); visited[start] = 1;
+        while let Some(idx) = stack.pop() {
+            comp.push(idx);
+            let x = idx % w; let y = idx / w;
+            for (dx, dy) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
+                let nx = x as i32 + dx; let ny = y as i32 + dy;
+                if nx < 0 || ny < 0 || nx as usize >= w || ny as usize >= h { continue; }
+                let ni = ny as usize * w + nx as usize;
+                if bin[ni] == 0 && visited[ni] == 0 { visited[ni] = 1; stack.push(ni); }
+            }
+        }
+        if comp.len() < min_component as usize { for i in comp { out[i] = 255; } }
+    }
+    write_u8s(&out)
+}

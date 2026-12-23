@@ -180,7 +180,9 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
     if(drag?.mode==='freehand'&&draftPts.length>3){ const base={layerId:activeLayer,stroke,strokeWidthMm:weight,fill:'none',dash:''}; const pts = tool==='pencil'? chaikin(draftPts,2) : douglasPeucker(draftPts,1); commitShape(makeShape({...base,kind:'path',name: tool==='pencil'?'Pencil sketch':'Freehand',points:pts})); }
     setDraftPts(prev=> drag?.mode==='freehand'? []:prev);
   };
-  const onDouble=()=>{ if(tool==='node'&&sel){ const idx=sel.points.findIndex(q=>dist(q,cursor)<16/Math.max(0.2,view.k)); if(idx>=0&&sel.points.length>2){ mutateSel(x=>({...x,points:x.points.filter((_,i)=>i!==idx)})); notify('Node deleted. Undo to restore.'); return; } }
+  const fitView=()=>{ const pts=project.shapes.flatMap(sh=>sh.points); if(pts.length<2) return; const b=bbox(pts); const w=Math.max(200,b.x2-b.x1), h=Math.max(200,b.y2-b.y1); const k=Math.max(0.02,Math.min(2.5,Math.min(1500/w,920/h))); setView({x:b.x1-w*0.06,y:b.y1-h*0.06,k}); };
+  const onDouble=()=>{ if(!draftPts.length&&(tool==='select'||tool==='pan')){ fitView(); return; }
+    if(tool==='node'&&sel){ const idx=sel.points.findIndex(q=>dist(q,cursor)<16/Math.max(0.2,view.k)); if(idx>=0&&sel.points.length>2){ mutateSel(x=>({...x,points:x.points.filter((_,i)=>i!==idx)})); notify('Node deleted. Undo to restore.'); return; } }
     if(['polyline','polygon','bezier','leader','hatch'].includes(tool)&&draftPts.length>=2){ const base={layerId:activeLayer,stroke,strokeWidthMm:weight,fill: tool==='hatch'?`url(#${hatchPat})`:(tool==='polygon'?fill:'none'),dash:DASHES[dashName]||''}; const kind= tool==='polygon'?'polygon': tool==='hatch'?'hatch': tool==='leader'?'leader':'polyline'; if(tool==='bezier'){ commitShape(makeShape({...base,kind:'path',name:'Bezier path',points:draftPts})); } else commitShape(makeShape({...base,kind:kind as any,name:kind,points:draftPts,text: tool==='leader'?'Note':undefined})); setDraftPts([]); } };
   const onWheel=(e:React.WheelEvent)=>{ const f=e.deltaY<0?1.12:0.89; setView(v=>({x:v.x* f,y:v.y*f,k:Math.max(0.05,Math.min(8,v.k*f))})); };
 
@@ -287,7 +289,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
       <div style={{display:'grid',gridTemplateColumns:'1fr 300px',gap:14}} className="vec-grid">
         <div className="canvas-wrap">
           <svg ref={svgRef} viewBox={`${view.x} ${view.y} ${vbW} ${vbH}`} width="100%" height={560} style={{background:'var(--surface)',cursor: tool==='pan'?'grab':'crosshair',height:'min(560px,58dvh)'}}
-            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onDoubleClick={onDouble} onWheel={onWheel} onContextMenu={e=>{ e.preventDefault(); const w=toWorld(e); for(let i=project.shapes.length-1;i>=0;i--){ if(hitTest(project.shapes[i],w,10/view.k)){ setSelId(project.shapes[i].id); const r=svgRef.current?.getBoundingClientRect(); setCtxMenu({x:e.clientX-(r?.left||0),y:e.clientY-(r?.top||0),id:project.shapes[i].id}); return; } } setCtxMenu(null); }} role="img" aria-label="Drawing canvas">
+            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={e=>{ pointersRef.current.delete(e.pointerId); if(pointersRef.current.size<2) pinchRef.current=null; if(longPressRef.current) clearTimeout(longPressRef.current); }} onDoubleClick={onDouble} onWheel={onWheel} onContextMenu={e=>{ e.preventDefault(); const w=toWorld(e); for(let i=project.shapes.length-1;i>=0;i--){ if(hitTest(project.shapes[i],w,10/view.k)){ setSelId(project.shapes[i].id); const r=svgRef.current?.getBoundingClientRect(); setCtxMenu({x:e.clientX-(r?.left||0),y:e.clientY-(r?.top||0),id:project.shapes[i].id}); return; } } setCtxMenu(null); }} role="img" aria-label="Drawing canvas">
             <defs>
               <pattern id="gridp" width="100" height="100" patternUnits="userSpaceOnUse"><path d="M100 0H0V100" fill="none" stroke="#e2e8f0" strokeWidth="1"/></pattern>
               <pattern id="hatch-brick" width="40" height="20" patternUnits="userSpaceOnUse"><path d="M0 10H40 M20 0V10 M0 20V10 M40 10V20" stroke="#374151" strokeWidth="1" fill="none"/></pattern>
@@ -337,7 +339,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
           <div style={{position:'absolute',right:10,bottom:44}} className="row no-print">
             <button className="icon-btn" onClick={()=>setView(v=>({...v,k:Math.min(8,v.k*1.25)}))} aria-label="Zoom in">+</button>
             <button className="icon-btn" onClick={()=>setView(v=>({...v,k:Math.max(0.05,v.k*0.8)}))} aria-label="Zoom out">−</button>
-            <button className="icon-btn" onClick={()=>setView({x:40,y:40,k:0.6})}>Fit</button>
+            <button className="icon-btn" onClick={fitView}>Fit</button>
             <span className="chip">{Math.round(view.k*100)}%</span>
           </div>
         </div>

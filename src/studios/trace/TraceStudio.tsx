@@ -7,7 +7,7 @@ import { shapeToSvg } from '../../core/geometry/svg';
 import { homography, applyH, dist } from '../../core/geometry/utils';
 import { getPerfSettings, downscaleImageFile, loadImg } from '../../core/perf';
 import { useT } from '../../core/i18n';
-import { simplifyPointsWasm, loadKernel, sauvolaWasm, thinWasm, bradleyWasm, enhanceWasm } from '../../core/wasm/kernel';
+import { simplifyPointsWasm, loadKernel, sauvolaWasm, thinWasm, bradleyWasm, enhanceWasm, denoiseWasm } from '../../core/wasm/kernel';
 const loadKernelExport = loadKernel;
 
 interface Props { project: ArqoraProject; update:(fn:(p:ArqoraProject)=>ArqoraProject,label?:string)=>void; notify:(m:string)=>void; }
@@ -164,7 +164,7 @@ export default function TraceStudio({project, update, notify}:Props){
         if(method==='sauvola'){ bin=(await sauvolaWasm(enhanced,w,h,0.22,31)) || sauvola(enhanced,w,h,0.22,31); }
         else if(method==='bradley'){ bin=(await bradleyWasm(enhanced,w,h,0.18)) || bradley(enhanced,w,h,0.18); }
         else { bin=new Uint8ClampedArray(w*h); for(let i=0;i<w*h;i++) bin[i]=enhanced[i]<threshold?0:255; }
-        bin=denoise(bin,w,h,5);
+        bin=(await denoiseWasm(bin,w,h,5)) || denoise(bin,w,h,5);
       }
       setBinary({data:new Uint8ClampedArray(bin),w,h});
       const out=document.createElement('canvas'); out.width=w; out.height=h; const octx=out.getContext('2d')!; const idata=octx.createImageData(w,h);
