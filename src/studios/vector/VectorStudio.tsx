@@ -5,6 +5,7 @@ import { bbox, hitTest, snapPoint, dist, douglasPeucker, offsetPolyline, rotateP
 import { simplifyPointsWasm } from '../../core/wasm/kernel';
 import { useT } from '../../core/i18n';
 import { parseDxf } from '../../core/geometry/dxf';
+import { shapesToDxf } from '../../core/geometry/dxfExport';
 import { shapeToSvg, shapesToSvg, parseSvg, gradientDef, shadowFilterDef } from '../../core/geometry/svg';
 
 interface Props { project: ArqoraProject; update: (fn:(p:ArqoraProject)=>ArqoraProject, label?:string)=>void; updateLive?: (fn:(p:ArqoraProject)=>ArqoraProject)=>void; pushUndo?: (label?:string)=>void; commitLive?: (label?:string)=>void; mode: string; notify:(m:string)=>void; onOpenTrace:()=>void; onUndo?:()=>void; }
@@ -118,7 +119,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
     pointersRef.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(pointersRef.current.size===2){ tapRef.current={t:Date.now(),d:0}; const pts=[...pointersRef.current.values()]; pinchRef.current={d:Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y),cx:(pts[0].x+pts[1].x)/2,cy:(pts[0].y+pts[1].y)/2}; dragRef.current=null; return; }
     if(pointersRef.current.size>1) return;
-    svgRef.current?.setPointerCapture(e.pointerId);
+    try{ svgRef.current?.setPointerCapture(e.pointerId); }catch{}
     if(longPressRef.current) clearTimeout(longPressRef.current);
     if(tool==='select'||tool==='node'){ const sx=e.clientX, sy=e.clientY; longPressRef.current=setTimeout(()=>{ const w0=toWorld({clientX:sx,clientY:sy}); for(let i2=project.shapes.length-1;i2>=0;i2--){ if(hitTest(project.shapes[i2],w0,10/view.k)){ setSelId(project.shapes[i2].id); const r=svgRef.current?.getBoundingClientRect(); setCtxMenu({x:sx-(r?.left||0),y:sy-(r?.top||0),id:project.shapes[i2].id}); break; } } },650); }
     const raw=toWorld(e); let p=snapped(raw); if(tool==='pencil') p=raw; setCursor(p);
@@ -505,6 +506,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
             <div className="row wrap">
               <button className="btn small secondary" onClick={()=>fileRef.current?.click()}>Import SVG</button>
               <button className="btn small secondary" onClick={exportSvg}>Export SVG</button>
+              <button className="btn small secondary" onClick={()=>{ const dxf=shapesToDxf(project.shapes); const b=new Blob([dxf],{type:'application/dxf'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=`${project.name.replace(/\s+/g,'-')}.dxf`; a.click(); notify('DXF exported (ASCII, mm) — open it directly in AutoCAD. Y is flipped back to DXF Y-up.'); }}>Export DXF (AutoCAD)</button>
               <input ref={dxfRef} type="file" accept=".dxf,text/plain" hidden onChange={e=>{ const f=e.target.files?.[0]; if(f) importDxf(f); e.target.value=''; }}/>
               <button className="btn small secondary" onClick={()=>dxfRef.current?.click()}>Import DXF (ASCII)</button>
             </div>

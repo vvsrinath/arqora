@@ -87,9 +87,9 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
   const [tiled,setTiled]=useState(false);
   const [scaleMode,setScaleMode]=useState<'auto'|'true'>('auto');
   const [selImg,setSelImg]=useState<string|null>(null);
-  const [dragPrev,setDragPrev]=useState<{id:string;xMm:number;yMm:number}|null>(null);
+  const [dragPrev,setDragPrev]=useState<{id:string;xMm:number;yMm:number;wMm?:number;hMm?:number;rotDeg?:number}|null>(null);
   const [guides,setGuides]=useState<{v?:number;h?:number}|null>(null);
-  const dragRef=useRef<{id:string;startX:number;startY:number;origX:number;origY:number}|null>(null);
+  const dragRef=useRef<{id:string;mode?:string;handle?:string;startX:number;startY:number;origX:number;origY:number;origW:number;origH:number;origRot:number;startAng:number;cx:number;cy:number}|null>(null);
   const [ackWarn,setAckWarn]=useState(false);
   const issues=useMemo(()=>preflight(project),[project]);
   const errors=issues.filter(i=>i.level==='error'), warnings=issues.filter(i=>i.level==='warning');
@@ -106,12 +106,12 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
       newShapes.push(mkText('CONCEPT', 100, 160, 170, 'left', 2400));
       newShapes.push(mkText('One line idea that drives the design. Add your concept note here — multi-line, wrapped text box.', 100, 420, 72, 'left', 1900));
       newShapes.push(mkText('SITE PHOTO → replace the frame', 100, 1500, 72));
-      newImages.push(ph('SITE PHOTO', 100, 800, 200, np.id, 120));
-      newImages.push(ph('MATERIAL / MOOD', 2200, 800, 180, np.id, 120));
+      newImages.push(ph('SITE PHOTO', 15, 95, 185, np.id, 120));
+      newImages.push(ph('MATERIAL / MOOD', 220, 95, 185, np.id, 120));
     } else if (kind === 'site') {
       newShapes.push(mkText('SITE ANALYSIS', 100, 160, 150, 'left', 2400));
       const labels = ['SUN PATH', 'WIND', 'ACCESS & CONTEXT', 'SWOT'];
-      labels.forEach((lb, i) => { const x = 100 + (i % 2) * 2100, y = 500 + Math.floor(i / 2) * 950; newShapes.push(mkText(lb, x, y - 60, 80)); newImages.push(ph(lb, x, y, 190, np.id, 120)); });
+      labels.forEach((lb, i) => { const x = 15 + (i % 2) * 205, y = 55 + Math.floor(i / 2) * 125; const wx = 100 + (i % 2) * 2100, wy = 500 + Math.floor(i / 2) * 950; newShapes.push(mkText(lb, wx, wy - 60, 80)); newImages.push(ph(lb, x, y + 18, 190, np.id, 120)); });
     } else if (kind === 'ortho') {
       const maxDim = Math.max(1000, ...project.orthoBoxes.flatMap(b => [b.w, b.d, b.h + b.z])); const sc = 1500 / maxDim;
       const addRect = (name: string, x: number, y: number, w: number, h: number) => newShapes.push({ id: uid(), kind: 'rect', layerId: 'walls', name, points: [{ x, y }, { x: x + w, y: y + h }], stroke: '#1C1B17', strokeWidthMm: 2, fill: 'none', fillOpacity: 1, opacity: 1, dash: '' });
@@ -120,7 +120,7 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
       if (!project.orthoBoxes.length) newShapes.push(mkText('Add boxes in Orthographic Lab, then re-apply this template.', 100, 600, 90, 'left', 2600));
     } else { // portfolio spread: two pages
       newShapes.push(mkText('PORTFOLIO', 100, 160, 150));
-      newImages.push(ph('BEST WORK 01 — replace me', 100, 500, 240, np.id, 150));
+      newImages.push(ph('BEST WORK 01 — replace me', 15, 70, 390, np.id, 150));
       newShapes.push(mkText('Project title, year, and one honest line about what it taught you.', 100, 2300, 72, 'left', 2400));
     }
     np.shapeIds = newShapes.map(x => x.id);
@@ -235,16 +235,36 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
           <div style={{position:'absolute',inset:page.marginMm,display:'flex',flexDirection:'column'}}>
             <div style={{flex:1,position:'relative',overflow:'hidden'}} dangerouslySetInnerHTML={{__html:drawingSvg(page.widthMm,page.heightMm)}}/>
             {project.images.filter(i=>i.pageId===page.id).map(img=>{ const pos = dragPrev?.id===img.id? dragPrev : img; const cr = img.crop || {l:0,t:0,r:0,b:0}; const vw = Math.max(0.1, 1-cr.l-cr.r), vh = Math.max(0.1, 1-cr.t-cr.b);
-              return <div key={img.id} role="button" tabIndex={0} aria-label={`Image ${img.name} — drag to move`} style={{position:'absolute',left:`${pos.xMm/page.widthMm*100}%`,top:`${pos.yMm/page.heightMm*100}%`,width:`${img.wMm/page.widthMm*100}%`,height:`${img.hMm/page.heightMm*100}%`,overflow:'hidden',outline: selImg===img.id? '2px solid #B4552D':'1px dashed rgba(180,85,45,0.35)',cursor:'move',touchAction:'none',clipPath: img.frameShape==='circle'? 'circle(50% at 50% 50%)': img.frameShape==='arch'? 'inset(0 0 0 0 round 999px 999px 0 0)': undefined}}
-                onPointerDown={e=>{ e.preventDefault(); (e.target as HTMLElement).setPointerCapture?.(e.pointerId); setSelImg(img.id); const r=(e.currentTarget.parentElement as HTMLElement).getBoundingClientRect(); dragRef.current={id:img.id,startX:e.clientX,startY:e.clientY,origX:img.xMm,origY:img.yMm}; (window as any).__dragScale={rx:r.width/page.widthMm, ry:r.height/page.heightMm}; }}
-                onPointerMove={e=>{ const d=dragRef.current; if(!d||d.id!==img.id) return; const sc=(window as any).__dragScale||{rx:1,ry:1}; let nx=d.origX+(e.clientX-d.startX)/sc.rx, ny=d.origY+(e.clientY-d.startY)/sc.ry;
+              const rot = (pos as any).rotDeg ?? img.rotateDeg ?? 0; const dispW = (pos as any).wMm ?? img.wMm; const dispH = (pos as any).hMm ?? img.hMm;
+              const handles = selImg===img.id ? (['nw','n','ne','e','se','s','sw','w'] as const).map(hd=>{ const posMap: Record<string,[string,string]> = {nw:['0%','0%'],n:['50%','0%'],ne:['100%','0%'],e:['100%','50%'],se:['100%','100%'],s:['50%','100%'],sw:['0%','100%'],w:['0%','50%']}; const [lx,ty]=posMap[hd]; const cur = hd.includes('e')?'ew-resize': hd.includes('w')?'ew-resize': hd.includes('n')||hd.includes('s')?'ns-resize':'move'; return <div key={hd} data-handle={hd} aria-label={`Resize ${hd}`} style={{position:'absolute',left:lx,top:ty,transform:'translate(-50%,-50%)',width:16,height:16,minWidth:16,minHeight:16,borderRadius:4,background:'#fff',border:'2px solid #B4552D',cursor:cur,zIndex:6,pointerEvents:'auto'}}/>; }) : null;
+              return <div key={img.id} style={{position:'absolute',left:`${pos.xMm/page.widthMm*100}%`,top:`${pos.yMm/page.heightMm*100}%`,width:`${dispW/page.widthMm*100}%`,height:`${dispH/page.heightMm*100}%`}}>
+                <div role="button" tabIndex={0} aria-label={`Image ${img.name} — drag to move, corner handles to resize, top handle to rotate`} style={{position:'absolute',inset:0,overflow:'visible',outline:'none',cursor:'move',touchAction:'none',transform:`rotate(${rot}deg)`}}
+                onPointerDown={e=>{ e.preventDefault(); const handleEl=(e.target as HTMLElement).closest?.('[data-handle]') as HTMLElement|null; const handle=handleEl?.dataset.handle; const parent=(e.currentTarget.parentElement as HTMLElement).parentElement as HTMLElement; const r=parent.getBoundingClientRect(); (window as any).__dragScale={rx:r.width/page.widthMm, ry:r.height/page.heightMm};
+                  const cx=r.left+(img.xMm+img.wMm/2)*((window as any).__dragScale.rx), cy=r.top+(img.yMm+img.hMm/2)*((window as any).__dragScale.ry);
+                  dragRef.current={id:img.id,mode: handle==='rotate'? 'rotate': handle? 'resize':'move', handle, startX:e.clientX,startY:e.clientY,origX:img.xMm,origY:img.yMm,origW:img.wMm,origH:img.hMm,origRot:img.rotateDeg||0,startAng:Math.atan2(e.clientY-cy,e.clientX-cx),cx,cy};
+                  setSelImg(img.id); try{ (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); }catch{} }}
+                onPointerMove={e=>{ const d=dragRef.current; if(!d||d.id!==img.id) return; const sc=(window as any).__dragScale||{rx:1,ry:1}; const dxmm=(e.clientX-d.startX)/sc.rx, dymm=(e.clientY-d.startY)/sc.ry;
+                  if(d.mode==='rotate'){ let deg=d.origRot+(Math.atan2(e.clientY-d.cy,e.clientX-d.cx)-d.startAng)*180/Math.PI; if(e.shiftKey) deg=Math.round(deg/45)*45; setDragPrev({id:img.id,xMm:d.origX,yMm:d.origY,rotDeg:deg}); return; }
+                  if(d.mode==='resize'){ const h=d.handle||'se'; let nx=d.origX, ny=d.origY, nw=d.origW, nh=d.origH;
+                    if(h.includes('e')) nw=d.origW+dxmm; if(h.includes('s')) nh=d.origH+dymm; if(h.includes('w')){ nx=d.origX+dxmm; nw=d.origW-dxmm; } if(h.includes('n')){ ny=d.origY+dymm; nh=d.origH-dymm; }
+                    if(e.shiftKey && h.length===2){ const ratio=d.origH/Math.max(1,d.origW); nh=nw*ratio; if(h.includes('n')) ny=d.origY+(d.origH-nh); }
+                    nw=Math.max(15,nw); nh=Math.max(15,nh); setDragPrev({id:img.id,xMm:nx,yMm:ny,wMm:nw,hMm:nh}); return; }
+                  let nx=d.origX+dxmm, ny=d.origY+dymm;
                   const others=project.images.filter(x=>x.pageId===page.id&&x.id!==img.id);
                   const tx=[page.marginMm, page.widthMm/2-img.wMm/2, page.widthMm-page.marginMm-img.wMm, ...others.flatMap(o=>[o.xMm,o.xMm+o.wMm-img.wMm,o.xMm+o.wMm/2-img.wMm/2])];
                   const ty=[page.marginMm, page.heightMm/2-img.hMm/2, ...others.flatMap(o=>[o.yMm,o.yMm+o.hMm-img.hMm,o.yMm+o.hMm/2-img.hMm/2])];
                   const sx=snapToGuides(nx,tx), sy=snapToGuides(ny,ty); nx=sx.value; ny=sy.value;
                   setGuides({v:sx.guide, h:sy.guide}); setDragPrev({id:img.id,xMm:nx,yMm:ny}); }}
-                onPointerUp={e=>{ const d=dragRef.current; if(d&&dragPrev?.id===img.id){ update(pr=>({...pr,images:pr.images.map(x=>x.id===img.id?{...x,xMm:dragPrev.xMm,yMm:dragPrev.yMm}:x)})); } dragRef.current=null; setDragPrev(null); setGuides(null); }}>
-                <img src={img.knockoutWhite&&img.processedDataUrl? img.processedDataUrl: img.dataUrl} alt={img.name} draggable={false} style={{position:'absolute',width:`${100/vw}%`,height:`${100/vh}%`,left:`${-(cr.l/vw)*100}%`,top:`${-(cr.t/vh)*100}%`,objectFit:'fill',opacity:img.opacity,mixBlendMode: img.blendMode==='multiply'? 'multiply': img.blendMode==='overlay'? 'overlay': undefined}}/>
+                onPointerUp={e=>{ const d=dragRef.current; if(d&&dragPrev?.id===img.id){ update(pr=>({...pr,images:pr.images.map(x=>x.id===img.id?{...x,xMm:dragPrev.xMm,yMm:dragPrev.yMm,wMm:dragPrev.wMm??x.wMm,hMm:dragPrev.hMm??x.hMm,rotateDeg:dragPrev.rotDeg??x.rotateDeg}:x)})); } dragRef.current=null; setDragPrev(null); setGuides(null); }}>
+                <div style={{position:'absolute',inset:0,overflow:'hidden',outline: selImg===img.id? '2px solid #B4552D':'1px dashed rgba(180,85,45,0.35)',clipPath: img.frameShape==='circle'? 'circle(50% at 50% 50%)': img.frameShape==='arch'? 'inset(0 0 0 0 round 999px 999px 0 0)': undefined}}>
+                  <img src={img.knockoutWhite&&img.processedDataUrl? img.processedDataUrl: img.dataUrl} alt={img.name} draggable={false} style={{position:'absolute',width:`${100/vw}%`,height:`${100/vh}%`,left:`${-(cr.l/vw)*100}%`,top:`${-(cr.t/vh)*100}%`,objectFit:'fill',opacity:img.opacity,mixBlendMode: img.blendMode==='multiply'? 'multiply': img.blendMode==='overlay'? 'overlay': undefined}}/>
+                </div>
+                {selImg===img.id && <>
+                  <div data-handle="rotate" aria-label="Rotate handle" style={{position:'absolute',left:'50%',top:-30,transform:'translateX(-50%)',width:20,height:20,minWidth:20,minHeight:20,borderRadius:'50%',background:'#B4552D',color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontSize:13,cursor:'grab',zIndex:7,pointerEvents:'auto'}}>↻</div>
+                  <div style={{position:'absolute',left:'50%',top:-14,width:2,height:14,background:'#B4552D',transform:'translateX(-50%)'}}/>
+                  {handles}
+                </>}
+                </div>
               </div>; })}
             {guides?.v!==undefined && guides?.v!==null && <div style={{position:'absolute',left:`${guides.v/page.widthMm*100}%`,top:0,bottom:0,width:2,background:'#D6336C',pointerEvents:'none'}} aria-hidden/>}
             {guides?.h!==undefined && guides?.h!==null && <div style={{position:'absolute',top:`${guides.h/page.heightMm*100}%`,left:0,right:0,height:2,background:'#D6336C',pointerEvents:'none'}} aria-hidden/>}

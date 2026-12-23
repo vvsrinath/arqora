@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ArqoraProject, Institution } from '../core/model/types';
 import { newProject, ensureActivePage, uid } from '../core/model/types';
 import { loadAllProjects, saveProjectLocal, deleteProject, exportArch, importArch, downloadBlob, exportAllArchZip, exportProjectPng, buildPrintHtml } from '../core/storage/arch';
+import { shapesToDxf } from '../core/geometry/dxfExport';
 const VectorStudio = React.lazy(()=>import('../studios/vector/VectorStudio'));
 const TraceStudio = React.lazy(()=>import('../studios/trace/TraceStudio'));
 const OrthoStudio = React.lazy(()=>import('../studios/orthographic/OrthoStudio'));
@@ -200,6 +201,7 @@ export default function App(){
           <button className="btn small secondary" onClick={()=>{ exportCurrent(); setExportOpen(false); }}>⬇ .arch project file</button>
           <button className="btn small secondary" onClick={exportCurrentPdf}>⬇ PDF (print sheet, vectors)</button>
           <button className="btn small secondary" onClick={exportCurrentPng}>⬇ PNG image</button>
+          <button className="btn small secondary" onClick={async()=>{ if(!project) return; const b=new Blob([shapesToDxf(project.shapes)],{type:'application/dxf'}); downloadBlob(b,`${project.name.replace(/\s+/g,'-')}.dxf`); setExportOpen(false); notify('DXF exported (ASCII, mm) — opens directly in AutoCAD.'); }}>⬇ DXF for AutoCAD</button>
           <button className="btn small secondary" onClick={async()=>{ if(!project) return; const b=new Blob([buildPrintHtml(project)],{type:'text/html'}); downloadBlob(b,`${project.name.replace(/\s+/g,'-')}-sheets.html`); setExportOpen(false); notify('All-sheets HTML downloaded — open it and Print → Save as PDF (multi-page).'); }}>⬇ All sheets PDF pack (HTML)</button>
         </span>}</span></>}
         <button className="btn small secondary" onClick={()=>setPaletteOpen(true)} aria-label={tt('app.commandPalette')}>🔍 ⌘K</button>

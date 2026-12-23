@@ -169,3 +169,10 @@
 - Sheets templates: Concept Sheet, Site Analysis Grid, Orthographic Sheet, Portfolio Spread (2 pages) — pre-placed placeholder frames + typography hierarchy, per-sheet shape filters preset.
 - Draw UX: on-canvas 8-point transform bounding box (corner/edge scale, rotate handle, Shift=aspect/45°, Alt=from centre), contextual properties bar for the selection, Space+drag pan, Alt+drag duplicate, two-finger tap undo, CAD prompt line.
 - Tests: 78 pass (wrap/gradient/guides/marquee/fillet).
+
+## 2.6.0 — AutoCAD DXF bridge + Sheets image transform handles
+- DXF export (Draw panel + header Export menu): ASCII DXF in mm with LINE, LWPOLYLINE (rects/polygons/paths), CIRCLE, ARC, ELLIPSE, TEXT and dimension/leader geometry; Y flipped to DXF Y-up; layer names preserved. Round-trip tested through the app's own DXF importer.
+- Sheets placed images: on-canvas transform handles — 8 resize handles (corner/edge, Shift aspect-locks) + rotate handle (Shift snaps 45°) around the selected photo, on top of existing drag-move with magenta smart guides, opacity/blend/crop/frame/white-knockout contextual bar.
+- Fixed template placeholder coordinates to page-mm space (were off-sheet at y=800) and hardened pointer capture (selection set before capture, try/catch).
+- crates/* domain libraries now real tested Rust (image-processing, sketch-tracer, orthographic-engine, pdf-preflight); geometry-kernel WASM gained denoise (34.4 KB). README limitations rewritten to current truth.
+- Tests: 80 pass (npm) + 10 cargo tests.

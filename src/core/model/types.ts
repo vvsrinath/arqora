@@ -27,6 +27,7 @@ export interface PlacedImage { id: string; name: string; dataUrl: string; xMm: n
   frameShape?: 'rect'|'circle'|'arch';
   knockoutWhite?: boolean; processedDataUrl?: string;
   blendMode?: 'normal'|'multiply'|'overlay';
+  rotateDeg?: number;
 }
 export interface OrthoBox { id: string; name: string; x: number; y: number; z: number; w: number; d: number; h: number; } // mm, z up
 export interface ReviewNote { id: string; pageId: string; xMm: number; yMm: number; text: string; stamp?: string; author: string; createdAt: string; status: 'open'|'approved'|'revision'; }

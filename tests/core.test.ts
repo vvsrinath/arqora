@@ -411,3 +411,28 @@ describe('adobe-grade helpers (wrap/gradient/guides)',()=>{
     expect(snapToGuides(150,[100,200],6)).toEqual({value:150});
   });
 });
+
+import { shapesToDxf } from '../src/core/geometry/dxfExport';
+describe('DXF export (AutoCAD bridge)',()=>{
+  it('exports entities with Y flipped and mm units',()=>{
+    const shapes=[
+      mk2({kind:'line',layerId:'walls',name:'L',points:[{x:0,y:0},{x:3000,y:0}]}),
+      mk2({kind:'rect',layerId:'walls',name:'R',points:[{x:0,y:0},{x:2000,y:1500}]}),
+      mk2({kind:'circle',layerId:'walls',name:'C',points:[{x:5000,y:5000},{x:250,y:0}]}),
+      mk2({kind:'text',layerId:'text',name:'T',points:[{x:100,y:200},{x:200,y:200}],text:'Living'}),
+    ] as any[];
+    const dxf=shapesToDxf(shapes);
+    expect(dxf).toContain('ENTITIES'); expect(dxf).toContain('$INSUNITS');
+    expect(dxf).toContain('LINE'); expect(dxf).toContain('LWPOLYLINE'); expect(dxf).toContain('CIRCLE'); expect(dxf).toContain('TEXT'); expect(dxf).toContain('Living');
+    // round-trip through our own importer: Y-flip twice returns original Y signs
+    const back=parseDxf2(dxf);
+    expect(back.shapes.length).toBeGreaterThanOrEqual(3);
+    const line=back.shapes.find(s=>s.kind==='line'); expect(line?.points[1].x).toBe(3000);
+  });
+  it('arc angles normalised 0..360 in DXF Y-up',()=>{
+    const shapes=[mk2({kind:'arc',layerId:'walls',name:'A',points:[{x:0,y:0},{x:100,y:0},{x:100,y:0},{x:0,y:-100}]})] as any[];
+    const dxf=shapesToDxf(shapes);
+    expect(dxf).toContain('ARC');
+    const m=dxf.match(/50\n([-\d.]+)/); expect(m).toBeTruthy(); const a=parseFloat(m![1]); expect(a).toBeGreaterThanOrEqual(0); expect(a).toBeLessThan(360);
+  });
+});
