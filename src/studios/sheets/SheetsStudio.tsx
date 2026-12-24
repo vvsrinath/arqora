@@ -277,7 +277,8 @@ export default function SheetsStudio({project, institutions, update, notify, goC
       ))}
       <button className="btn small secondary" onClick={addPage}>+ Sheet</button>
       <span className="spacer" />
-      <button className="btn btn-primary-cta" onClick={()=>document.getElementById('sheets-preflight')?.scrollIntoView({behavior:'smooth',block:'start'})} title="Jump to preflight checks and PDF export">Export PDF / Print →</button>
+      <span className="mode-toggle" role="group" aria-label="Draft or Sheet mode"><button aria-pressed={false} onClick={()=>goDraw?.()} title="Back to Draft — draw and trace">Draft</button><button className="active" aria-pressed={true}>Sheet</button></span>
+      <button className="btn btn-primary-cta" onClick={()=>document.getElementById('sheets-preflight')?.scrollIntoView({behavior:'smooth',block:'start'})} title="Jump to preflight checks and PDF export">Export PDF →</button>
       <button className="btn small secondary" onClick={dupPage}>Duplicate</button>
       <button className="btn small danger" onClick={delPage}>Delete</button>
       <label className="btn small btn-primary-cta" style={{ cursor: 'pointer' }}>＋ Place image<input type="file" accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; if (f) onImage(f); }} /></label>

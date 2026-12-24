@@ -25,10 +25,10 @@ type View='landing'|'home'|'projects'|'learn'|'trace'|'draw'|'ortho'|'sheets'|'c
 const NAV:{id:View;label:string;icon:string}[]=[
   {id:'home',label:'Home',icon:'⌂'},{id:'learn',label:'Learn',icon:'★'},{id:'projects',label:'My Drawings',icon:'▦'},{id:'trace',label:'Trace',icon:'◐'},{id:'draw',label:'Draw',icon:'✎'},{id:'ortho',label:'Orthographic Lab',icon:'⧈'},{id:'sheets',label:'Sheets',icon:'⎙'},{id:'campus',label:'Academic Profile',icon:'§'},{id:'portfolio',label:'Arch Profile',icon:'▣'},{id:'review',label:'Review',icon:'✓'},{id:'utilities',label:'Utilities',icon:'⚙'},{id:'settings',label:'Settings',icon:'☰'},
 ];
-const MOBILE:View[]=['home','trace','draw','sheets']; // 4 core workflow stages; everything else lives in the More drawer
-const MOBILE_LABELS: Partial<Record<View,string>> = { home:'Home', trace:'Trace', draw:'Draw', sheets:'Sheets' };
+const MOBILE:View[]=['home','draw','ortho']; // Home · Studio (Draw) · 3D Check (Ortho) + Kit drawer — Trace lives in the Kit/Home
+const MOBILE_LABELS: Partial<Record<View,string>> = { home:'Home', draw:'Studio', ortho:'3D Check' };
 
-type Theme='light'|'dark'|'system'|'highcontrast';
+type Theme='light'|'dark'|'butter'|'blueprint'|'system'|'highcontrast';
 type Mode='beginner'|'standard'|'advanced';
 
 function ls<T>(k:string,def:T):T{ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):def; }catch{ return def; } }
@@ -108,7 +108,7 @@ export default function App(){
   };
   const dismissInstall=()=>{ setInstallDismissed(true); try{localStorage.setItem('arqora:install-dismissed',JSON.stringify(Date.now()));}catch{} };
   // Auto-hide header + bottom dock while drawing on small screens — canvas gets every pixel; chrome returns on finger lift.
-  useEffect(()=>{ const dn=(e:PointerEvent)=>{ const t=e.target as HTMLElement|null; if(t?.closest?.('.draw-canvas')) document.body.classList.add('drawing-active'); }; const up=()=>document.body.classList.remove('drawing-active'); window.addEventListener('pointerdown',dn,true); window.addEventListener('pointerup',up,true); window.addEventListener('pointercancel',up,true); return ()=>{ window.removeEventListener('pointerdown',dn,true); window.removeEventListener('pointerup',up,true); window.removeEventListener('pointercancel',up,true); document.body.classList.remove('drawing-active'); }; },[]);
+  useEffect(()=>{ const dn=(e:PointerEvent)=>{ const t=e.target as HTMLElement|null; const onCanvasSvg = !!t?.closest?.('svg'); if(onCanvasSvg && t?.closest?.('.draw-canvas')) document.body.classList.add('drawing-active'); }; const up=()=>document.body.classList.remove('drawing-active'); window.addEventListener('pointerdown',dn,true); window.addEventListener('pointerup',up,true); window.addEventListener('pointercancel',up,true); return ()=>{ window.removeEventListener('pointerdown',dn,true); window.removeEventListener('pointerup',up,true); window.removeEventListener('pointercancel',up,true); document.body.classList.remove('drawing-active'); }; },[]);
   const goView=useCallback((v:View)=>{ setView(v); setVisited(prev=>{ if(prev[v]!) return prev; const n={...prev,[v]:true}; try{localStorage.setItem('arqora:visited',JSON.stringify(n));}catch{} return n; }); },[]);
   const undoStack=useRef<{proj:ArqoraProject;label:string}[]>([]); const redoStack=useRef<ArqoraProject[]>([]);
   const saveTimer=useRef<any>(null); const fileRef=useRef<HTMLInputElement>(null);
@@ -215,7 +215,10 @@ export default function App(){
     <a className="skip-link" href="#main-content">Skip to main content</a><aside className="sidebar no-print" aria-label="Primary">
       <div className="brand">ARQORA<small>From Hand Sketch to Architectural Reality</small></div>
       <button className="btn small secondary" onClick={()=>setPaletteOpen(true)} style={{marginBottom:8}}>🔍 Command palette <span className="kbd">Ctrl K</span></button>
-      {NAV.map(n=> mode==='beginner' && ['ortho','utilities','review'].includes(n.id)? null :
+      {NAV.filter(n=>['home','projects','trace','draw','ortho','sheets'].includes(n.id)).map(n=> mode==='beginner' && ['ortho','utilities','review'].includes(n.id)? null :
+        <button key={n.id} className={`nav-btn ${view===n.id?'active':''}`} onClick={()=>goView(n.id)} aria-current={view===n.id?'page':undefined}><span aria-hidden>{n.icon}</span>{tt('nav.'+n.id)}</button>)}
+      <div className="nav-kit-label" aria-hidden>Studio Kit</div>
+      {NAV.filter(n=>!['home','projects','trace','draw','ortho','sheets'].includes(n.id)).map(n=> mode==='beginner' && ['ortho','utilities','review'].includes(n.id)? null :
         <button key={n.id} className={`nav-btn ${view===n.id?'active':''}`} onClick={()=>goView(n.id)} aria-current={view===n.id?'page':undefined}><span aria-hidden>{n.icon}</span>{tt('nav.'+n.id)}</button>)}
       <button className="nav-btn" onClick={()=>setView('landing')} aria-label="Open landing page">🌐 Website</button>
       {project && <div style={{marginTop:'auto',borderTop:'1px solid var(--border)',paddingTop:10}} className="small muted">
@@ -264,16 +267,16 @@ export default function App(){
         <div className="row wrap"><button className="btn small" disabled={!project} onClick={exportCurrent}>Export .arch backup now</button><button className="btn small secondary" disabled={!project} onClick={()=>project&&persist(project).then(()=>notify('Retry save done — check the Saved chip.'))}>Retry save</button></div>
       </div>}
       <StudioErrorBoundary resetKey={view+ (project?.id||'')} diagnostics={{view, projectName: project?.name, shapes: project?.shapes.length}}><React.Suspense fallback={<div className="card"><div className="skeleton" aria-label="Loading…"/><p className="muted" style={{marginTop:10}}>Opening… this loads only what you tapped, so the phone stays fast.</p></div>}>{renderView()}</React.Suspense></StudioErrorBoundary>
-      <footer className="muted small no-print" style={{marginTop:28,textAlign:'center'}}>ARQORA 3.10.0 · © 2026 Srinath Vatchavari Venkateshan — All rights reserved · Created & developed by Srinath Vatchavari Venkateshan · Offline-first PWA · Projects stored locally — export .arch backups regularly.</footer>
+      <footer className="muted small no-print" style={{marginTop:28,textAlign:'center'}}>ARQORA 4.0.0 · © 2026 Srinath Vatchavari Venkateshan — All rights reserved · Created & developed by Srinath Vatchavari Venkateshan · Offline-first PWA · Projects stored locally — export .arch backups regularly.</footer>
     </main>
 
     <nav className="bottom-nav no-print" aria-label="Mobile navigation">
       {MOBILE.map(id=>{ const n=NAV.find(x=>x.id===id)!; return <button key={id} className={view===id?'active':''} onClick={()=>goView(id)} aria-current={view===id?'page':undefined}><span aria-hidden style={{fontSize:'1.15rem'}}>{n.icon}</span>{MOBILE_LABELS[id]!||tt('nav.'+n.id)}</button>; })}
-      <button onClick={()=>setMoreDrawer(true)} aria-label="More tools" aria-haspopup="dialog"><span style={{fontSize:'1.15rem'}}>⋯</span>More</button>
+      <button onClick={()=>setMoreDrawer(true)} aria-label="Studio Kit" aria-haspopup="dialog"><span style={{fontSize:'1.15rem'}}>▦</span>Kit</button>
     </nav>
     {moreDrawer && <div className="more-drawer-backdrop no-print" onClick={()=>setMoreDrawer(false)}><div className="more-drawer" role="dialog" aria-modal="true" aria-label="More tools" onClick={e=>e.stopPropagation()}>
-      <div className="row"><strong>More tools</strong><span className="spacer"/><button className="icon-btn small" aria-label="Close more tools" onClick={()=>setMoreDrawer(false)}>✕</button></div>
-      <p className="muted small">Home, Trace, Draw and Sheets stay in the bottom bar — every other studio lives here.</p>
+      <div className="row"><strong>▦ Studio Kit</strong><span className="spacer"/><button className="icon-btn small" aria-label="Close studio kit" onClick={()=>setMoreDrawer(false)}>✕</button></div>
+      <p className="muted small">Home, Studio and 3D Check stay in the bottom bar — Trace, Sheets and every other tool lives in your Studio Kit.</p>
       <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,marginTop:10}}>
         {NAV.map(n=> mode==='beginner' && ['ortho','utilities','review'].includes(n.id)? null :
           <button key={n.id} className={`nav-btn ${view===n.id?'active':''}`} aria-current={view===n.id?'page':undefined} onClick={()=>{ goView(n.id); setMoreDrawer(false); }}><span aria-hidden>{n.icon}</span> {n.label}</button>)}
@@ -679,7 +682,7 @@ function Settings({theme,setTheme,mode,setMode,perfMode,perfReason,perfLight,onP
   const showCard=(words:string)=> !sq || words.toLowerCase().includes(sq.toLowerCase());
   return <div><input placeholder="Search settings… (theme, speed, backup, shortcuts)" value={sq} onChange={e=>setSq(e.target.value)} aria-label="Search settings" style={{marginBottom:12}}/><div className="grid2">
     <div className="card" style={{display:showCard('theme appearance mode language text size performance speed')?'':'none'}}><h3>{t('settings.appearance')}</h3>
-      <label>{t('settings.theme')}<select value={theme} onChange={e=>setTheme(e.target.value as Theme)} aria-label="Theme"><option value="light">Drafting Paper (Light)</option><option value="dark">Night Studio (Dark)</option></select></label>
+      <label>{t('settings.theme')}<select value={theme} onChange={e=>setTheme(e.target.value as Theme)} aria-label="Theme"><option value="light">Cartridge & Ink (Default Light)</option><option value="butter">Yellow Butter Paper</option><option value="dark">2 AM Hostel Dark</option><option value="blueprint">Classic Blueprint</option><option value="system">System</option><option value="highcontrast">High contrast</option></select></label>
       <label style={{marginTop:10}}>{t('settings.mode')}<select value={mode} onChange={e=>setMode(e.target.value as Mode)}><option value="beginner">{t('settings.easy')}</option><option value="standard">{t('settings.standard')}</option><option value="advanced">{t('settings.pro')}</option></select></label>
       <label style={{marginTop:10}}>{t('settings.textSize')} ({textSize}px)<input type="range" min={13} max={20} value={textSize} onChange={e=>setTextSize(+e.target.value)}/></label>
       <p className="muted small">Preferences are remembered on this device.</p>

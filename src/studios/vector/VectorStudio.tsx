@@ -128,6 +128,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   const [typedDist,setTypedDist]=useState('');
   const [marquee,setMarquee]=useState<{x1:number;y1:number;x2:number;y2:number}|null>(null);
   const [summaryOpen,setSummaryOpen]=useState(false);
+  const [underlayOn,setUnderlayOn]=useState(false);
   const [moreOpen,setMoreOpen]=useState(false);
   const [openGroup,setOpenGroup]=useState<string|null>(null);
   const TOOL_KEYS: Record<string,string> = {line:'L',rect:'R',circle:'C',ellipse:'O',polyline:'',pencil:'P',freehand:'',text:'T',dimension:'D',leader:'',hatch:'H',measure:'M',select:'V',node:'',pan:'',eraser:'X',fill:'',join:'',wall:'W',angledim:'',arc:''};
@@ -457,6 +458,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   // hatch defs for fill preview
   const hatchUrl = (s:Shape)=> s.fill && s.fill.startsWith('url(#') ? s.fill : (s.kind==='hatch' ? 'url(#hatch-concrete)' : s.fill);
 
+  const _pick=(tid:Tool)=>{ setTool(tid); setDraftPts([]); setOpenGroup(null); try{ navigator.vibrate?.(8);}catch{} };
   const previewDraft: Shape|null = tool==='wall'&&draftPts.length===1 ? makeShape({kind:'polygon', points:wallPolygonPoints(draftPts[0]!,cursor,wallT), stroke:'#f59e0b', strokeWidthMm:0.5, layerId:activeLayer, fill:'url(#hatch-concrete)'})
     : tool==='angledim'&&draftPts.length>=2 ? makeShape({kind:'angular', points:[draftPts[0]!,draftPts[1]!,cursor], stroke:'#f59e0b', strokeWidthMm:0.5, layerId:activeLayer, text:angleDegAt(draftPts[0]!,draftPts[1]!,cursor).toFixed(1)+'°'})
     : draftPts.length>1 ? makeShape({kind: tool==='hatch'?'hatch': tool==='polygon'?'polygon':'polyline', points:[...draftPts,cursor], stroke:'#f59e0b', strokeWidthMm:0.5, layerId:activeLayer}) : null;
@@ -465,38 +467,56 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
 
   return (
     <div tabIndex={0} onKeyDown={onKey} aria-label="Vector studio canvas" className="draw-root">
- {(tool==='wall'||tool==='angledim'||blockKind) && <div className="toolbar no-print" style={{marginBottom:10,padding:'8px 12px'}} role="region" aria-label="Active placement options">
+ {(tool==='wall'||tool==='angledim'||blockKind||tool==='fill'||tool==='hatch') && <div className="toolbar no-print" style={{marginBottom:10,padding:'8px 12px'}} role="region" aria-label="Active placement options">
+        {(tool==='fill'||tool==='hatch') && <><span className="muted small" style={{fontWeight:700}}>Poché presets — tap inside a closed wall or room:</span><button className="btn small secondary" onClick={()=>{ setTool('fill'); setFillColor('#111827'); notify('Solid poché armed — tap inside a closed wall polygon or room loop to fill it black.'); }}>⬛ Solid poché</button><button className="btn small secondary" onClick={()=>{ setTool('hatch'); notify('45° hatch armed — tap inside a closed wall or room to hatch it.'); }}>▦ 45° hatch</button><button className="btn small secondary" onClick={()=>{ setTool('fill'); setFillColor('#bfd4de'); notify('Pale wash armed — tap inside a closed shape for a light watercolor-style wash.'); }}>💧 Pale wash</button></>}
         {tool==='wall' && <><span className="muted small" style={{fontWeight:700}}>🧱 Wall thickness</span><label style={{margin:0}}>Thickness<select aria-label="Wall thickness in millimetres" value={wallT} onChange={e=>setWallT(+e.target.value)} style={{width:110,marginLeft:6}}>{[100,115,200,230,300].map(t2=><option key={t2} value={t2}>{t2} mm{t2===200?' (external)':t2===100?' (internal)':''}</option>)}</select></label><span className="muted small">Tap start → tap end. Walls land on the Walls layer as a filled polygon. To add an opening: pick a Door/Window block (▦ Blocks), then tap ON the wall — the opening is punched and the block aligns to the wall automatically.</span></>}
         {tool==='angledim' && <span className="muted small" style={{fontWeight:700}}>∠ Angle: step {(draftPts.length+1)}/3 — {draftPts.length===0?'tap the vertex':draftPts.length===1?'tap a point on edge 1':'tap a point on edge 2'}</span>}
         {blockKind && <><span className="muted small" style={{fontWeight:700}}>Placing: {BLOCK_DEFS.find(b=>b.kind===blockKind)?.label} — tap the canvas to insert (snaps to grid/endpoints)</span><button className="btn small danger" onClick={()=>setBlockKind(null)}>Cancel (Esc)</button></>}
       </div>}
       <div className="vec-grid vec-area">
         <div className="canvas-wrap draw-canvas">
-                <div className="primary-strip no-print" role="toolbar" aria-label="Primary tools">
-        {([
-          {id:'select', label:'Select', icon:'↖', tools:['select','node','pan']},
-          {id:'draw', label:'Draw', icon:'╱', tools:['line','polyline','wall','pencil','freehand']},
-          {id:'shapes', label:'Shapes', icon:'▭', tools:['rect','circle','ellipse','polygon','arc']},
-          {id:'annotate', label:'Annotate', icon:'↔', tools:['dimension','angledim','text','leader','hatch','measure']},
-        ] as const).map(g => {
-          const activeTool = (TOOLS.find(t=>t.id===tool && (g.tools as unknown as string[]).includes(t.id)));
-          const slotLabel = activeTool ? tr('tool.'+activeTool.id) : g.label;
-          const isOpen = openGroup===g.id;
-          return <span key={g.id} style={{position:'relative',display:'inline-block'}}>
-            <button className={`icon-btn ${activeTool?'active':''}`} style={{minHeight:52}} onClick={()=>{ setOpenGroup(isOpen? null:g.id); try{ navigator.vibrate?.(8);}catch{} }} aria-expanded={isOpen} aria-haspopup="menu" title={g.label+' tools'}>{g.icon} {slotLabel} ▾</button>
-            {isOpen && <span className="flyout-menu" role="menu" onMouseLeave={()=>setOpenGroup(null)}>
-              {g.tools.map(tid=>{ const ft=TOOLS.find(x=>x.id===tid)!; const sc=TOOL_KEYS[tid]||''; return <button key={tid} className={`flyout-item ${tool===tid?'active':''}`} onClick={()=>{ setTool(tid); setDraftPts([]); setOpenGroup(null); try{ navigator.vibrate?.(8);}catch{} }}><span aria-hidden>{ft.icon}</span>{tr('tool.'+tid)}{sc && <span className="flyout-key">{sc}</span>}</button>; })}
-            </span>}
-          </span>;
-        })}
+                <div className="primary-strip no-print" role="toolbar" aria-label="Studio dock — drawing tools">
         <span style={{position:'relative',display:'inline-block'}}>
-          <button className="icon-btn" style={{minHeight:52}} onClick={()=>setOpenGroup(openGroup==='modify'? null:'modify')} aria-expanded={openGroup==='modify'} aria-haspopup="menu" title="Modify selection">ƒx Modify ▾</button>
-          {openGroup==='modify' && <span className="flyout-menu" role="menu" onMouseLeave={()=>setOpenGroup(null)}>
+          <button className={`icon-btn ${(tool==='select'||tool==='node'||tool==='pan'||tool==='eraser')?'active':''}`} style={{minHeight:52}} onClick={()=>setOpenGroup(openGroup==='select'?null:'select')} aria-expanded={openGroup==='select'} aria-haspopup="menu" title="Select / Edit — move, reshape, pan, erase, modify">↖ Select ▾</button>
+          {openGroup==='select' && <span className="flyout-menu" role="menu" onMouseLeave={()=>setOpenGroup(null)}>
+            {(['select','node','pan','eraser'] as Tool[]).map(tid=>{ const ft=TOOLS.find(x=>x.id===tid)!; const sc=TOOL_KEYS[tid]||''; return <button key={tid} className={`flyout-item ${tool===tid?'active':''}`} onClick={()=>_pick(tid)}><span aria-hidden>{ft.icon}</span>{tr('tool.'+tid)}{sc && <span className="flyout-key">{sc}</span>}</button>; })}
+            <span className="tool-group-label" aria-hidden>Modify selection</span>
             {([['Rotate +15°','rotate'],['Mirror ↔','mirrorV'],['Mirror ↕','mirrorH'],['Offset','offset'],['Trim at crossing','trim'],['Extend to line','extend'],['Join paths','join'],['Split path','split']] as [string,string][]).map(([lab,act])=>(
               <button key={act} className="flyout-item" onClick={()=>{ setOpenGroup(null); if(act==='trim') trimSel(); else if(act==='extend') extendSel(); else if(act==='join') joinSel(); else if(act==='split') splitSel(); else transformSel(act); }}>{lab}</button>))}
           </span>}
         </span>
-        <button className={`icon-btn ${blockKind?'active':''}`} style={{minHeight:52}} onClick={()=>{ setInspectorOpen(true); setTimeout(()=>document.getElementById('block-library')?.scrollIntoView({behavior:'smooth',block:'start'}),60); }} aria-pressed={!!blockKind} title="Block Library — doors, windows, stairs, WC, tree, person">▦ Blocks</button>
+        <span style={{position:'relative',display:'inline-block'}}>
+          <button className={`icon-btn ${(tool==='wall'||blockKind==='door'||blockKind==='doorDouble'||blockKind==='window')?'active':''}`} style={{minHeight:52}} onClick={()=>setOpenGroup(openGroup==='wall'?null:'wall')} aria-expanded={openGroup==='wall'} aria-haspopup="menu" title="Wall & Openings — wall tool + door/window blocks (tap a wall to punch)">🧱 Wall ▾</button>
+          {openGroup==='wall' && <span className="flyout-menu" role="menu" onMouseLeave={()=>setOpenGroup(null)}>
+            <button className={`flyout-item ${tool==='wall'?'active':''}`} onClick={()=>_pick('wall')}><span aria-hidden>🧱</span>Wall tool<span className="flyout-key">W</span></button>
+            <span className="tool-group-label" aria-hidden>Openings — tap ON a wall to punch</span>
+            {BLOCK_DEFS.filter(bd=>['door','doorDouble','window'].includes(bd.kind)).map(bd=>(
+              <button key={bd.kind} className={`flyout-item ${blockKind===bd.kind?'active':''}`} aria-pressed={blockKind===bd.kind} onClick={()=>{ setBlockKind(blockKind===bd.kind? null: bd.kind); setOpenGroup(null); }}><span aria-hidden>{bd.icon}</span>{bd.label}<span className="muted small">{bd.hint}</span></button>))}
+          </span>}
+        </span>
+        <span style={{position:'relative',display:'inline-block'}}>
+          <button className={`icon-btn ${(['line','polyline','rect','circle','ellipse','polygon','arc','bezier','pencil','freehand'] as string[]).includes(tool)?'active':''}`} style={{minHeight:52}} onClick={()=>setOpenGroup(openGroup==='pen'?null:'pen')} aria-expanded={openGroup==='pen'} aria-haspopup="menu" title="Pen & Shapes">✎ {(['line','polyline','rect','circle','ellipse','polygon','arc','bezier','pencil','freehand'] as Tool[]).includes(tool)? tr('tool.'+tool) : 'Pen & Shapes'} ▾</button>
+          {openGroup==='pen' && <span className="flyout-menu" role="menu" onMouseLeave={()=>setOpenGroup(null)}>
+            {(['line','polyline','rect','circle','ellipse','polygon','arc','bezier','pencil','freehand'] as Tool[]).map(tid=>{ const ft=TOOLS.find(x=>x.id===tid)!; const sc=TOOL_KEYS[tid]||''; return <button key={tid} className={`flyout-item ${tool===tid?'active':''}`} onClick={()=>_pick(tid)}><span aria-hidden>{ft.icon}</span>{tr('tool.'+tid)}{sc && <span className="flyout-key">{sc}</span>}</button>; })}
+          </span>}
+        </span>
+        <span style={{position:'relative',display:'inline-block'}}>
+          <button className={`icon-btn ${(tool==='hatch'||tool==='fill'||['stairU','stairL','wc','basin','tree','person'].includes(blockKind||''))?'active':''}`} style={{minHeight:52}} onClick={()=>setOpenGroup(openGroup==='entourage'?null:'entourage')} aria-expanded={openGroup==='entourage'} aria-haspopup="menu" title="Entourage & Poché — hatch, fill, stairs, sanitary, trees, people, north arrow">🌳 Entourage ▾</button>
+          {openGroup==='entourage' && <span className="flyout-menu" role="menu" onMouseLeave={()=>setOpenGroup(null)}>
+            <button className={`flyout-item ${tool==='hatch'?'active':''}`} onClick={()=>_pick('hatch')}><span aria-hidden>▦</span>Hatch (tap inside)</button>
+            <button className={`flyout-item ${tool==='fill'?'active':''}`} onClick={()=>_pick('fill')}><span aria-hidden>⬛</span>Poché fill (tap inside)</button>
+            <span className="tool-group-label" aria-hidden>Stamps — tap canvas to place</span>
+            {BLOCK_DEFS.filter(bd=>['stairU','stairL','wc','basin','tree','person'].includes(bd.kind)).map(bd=>(
+              <button key={bd.kind} className={`flyout-item ${blockKind===bd.kind?'active':''}`} aria-pressed={blockKind===bd.kind} onClick={()=>{ setBlockKind(blockKind===bd.kind? null: bd.kind); setOpenGroup(null); }}><span aria-hidden>{bd.icon}</span>{bd.label}<span className="muted small">{bd.hint}</span></button>))}
+            <button className="flyout-item" onClick={()=>{ setOpenGroup(null); const cx=view.x+vbW/2, cy=view.y+vbH/2; commitShape(makeShape({kind:'polyline',layerId:'annotations',name:'North arrow',points:[{x:cx,y:cy-300},{x:cx+90,y:cy-560},{x:cx,y:cy-430},{x:cx-90,y:cy-560},{x:cx,y:cy-300}],stroke:'#111827',strokeWidthMm:0.5,fill:'none'})); notify('North arrow stamped at the centre of your view — drag to move it, rotate with the handle.'); }}><span aria-hidden>🧭</span>North arrow stamp</button>
+          </span>}
+        </span>
+        <span style={{position:'relative',display:'inline-block'}}>
+          <button className={`icon-btn ${(['dimension','angledim','text','leader','measure'] as string[]).includes(tool)?'active':''}`} style={{minHeight:52}} onClick={()=>setOpenGroup(openGroup==='dim'?null:'dim')} aria-expanded={openGroup==='dim'} aria-haspopup="menu" title="Dimension & Text">↔ {(['dimension','angledim','text','leader','measure'] as Tool[]).includes(tool)? tr('tool.'+tool) : 'Dimension/Text'} ▾</button>
+          {openGroup==='dim' && <span className="flyout-menu" role="menu" onMouseLeave={()=>setOpenGroup(null)}>
+            {(['dimension','angledim','text','leader','measure'] as Tool[]).map(tid=>{ const ft=TOOLS.find(x=>x.id===tid)!; const sc=TOOL_KEYS[tid]||''; return <button key={tid} className={`flyout-item ${tool===tid?'active':''}`} onClick={()=>_pick(tid)}><span aria-hidden>{ft.icon}</span>{tr('tool.'+tid)}{sc && <span className="flyout-key">{sc}</span>}</button>; })}
+          </span>}
+        </span>
         <button className="icon-btn" style={{minHeight:52}} onClick={()=>setMoreOpen(v=>!v)} aria-expanded={moreOpen} title="All tools + canvas settings (layer, weight, scale, snap)">⋯ More</button>
         <span className="spacer"/>
         <button className={`icon-btn ${inspectorOpen?'active':''}`} style={{minHeight:52}} onClick={()=>setInspectorOpen(v=>!v)} aria-pressed={inspectorOpen} title="Properties panel">☰ Properties</button>
@@ -529,7 +549,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
         {tool==='hatch' && <select aria-label="Hatch pattern for flood pick" value={hatchPat} onChange={e=>setHatchPat(e.target.value)} style={{width:150}} title="Click inside a closed shape to flood-fill it with this pattern">
           {['hatch-brick','hatch-concrete','hatch-earth','hatch-timber','hatch-glass','hatch-stone','hatch-insulation'].map(hp=><option key={hp} value={hp}>{hp.replace('hatch-','')}</option>)}</select>}
       </div>}
-          {onPlaceOnSheet && <button className="btn btn-primary-cta next-step-pill no-print" onClick={()=>onPlaceOnSheet()}>Place on Sheet →</button>}
+          {onPlaceOnSheet && <div className="mode-toggle next-step-pill no-print" role="group" aria-label="Draft or Sheet mode"><button className="active" aria-pressed={true}>Draft</button><button aria-pressed={false} onClick={()=>onPlaceOnSheet()} title="Place on Sheet — layout, title block, print">Sheet →</button></div>}
           {mode==='beginner' && <div className="beginner-dock no-print" role="status"><div className="row wrap" aria-label="Quick tools for beginners">
         {([['pencil','✏️ Pencil'],['eraser','⌫ Eraser'],['line','╱ Line'],['rect','▭ Rectangle'],['circle','○ Circle'],['ellipse','⬯ Ellipse'],['wall','🧱 Wall'],['text','T Text'],['measure','📏 Measure']] as [Tool,string][]).map(([tid,lab])=><button key={tid} className={`icon-btn ${tool===tid?'active':''}`} style={{minHeight:56,fontSize:15}} onClick={()=>setTool(tid)}>{lab}</button>)}
         <button className="icon-btn" style={{minHeight:56,fontSize:15}} onClick={()=>{ setInspectorOpen(true); setTimeout(()=>document.getElementById('block-library')?.scrollIntoView({behavior:'smooth',block:'start'}),60); }}>▦ Blocks</button>
@@ -553,6 +573,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
               {visibleShapes.some(sh=>sh.shadow) && <g dangerouslySetInnerHTML={{__html: shadowFilterDef()}}/>}
             </defs>
             {showGrid && <rect x={view.x-500} y={view.y-500} width={vbW+1000} height={vbH+1000} fill="url(#gridp)"/>}
+            {underlayOn && (()=>{ const pgU=project.pages.find(pg2=>pg2.id===project.activePageId)||project.pages[0]; const imU=pgU? project.images.find(i2=>i2.pageId===pgU.id):undefined; if(!imU) return null; const ptsU=visibleShapes.flatMap(x=>x.points); if(!ptsU.length) return null; const bbU=bbox(ptsU); const padX=(bbU.x2-bbU.x1)*0.02+60, padY=(bbU.y2-bbU.y1)*0.02+60; return <image href={imU.knockoutWhite&&imU.processedDataUrl? imU.processedDataUrl: imU.dataUrl} x={bbU.x1-padX} y={bbU.y1-padY} width={(bbU.x2-bbU.x1)+padX*2} height={(bbU.y2-bbU.y1)+padY*2} opacity={0.35*(imU.opacity??1)} preserveAspectRatio="xMidYMid slice"/>; })()}
 {project.layers.filter(l=>l.visible).map(layer=>{ const layerShapes=visibleShapes.filter(x=>x.layerId===layer.id); if(!layerShapes.length) return null; return <g key={layer.id} opacity={layer.opacity??1} style={layer.blendMode&&layer.blendMode!=='normal'?{mixBlendMode:layer.blendMode}:undefined}>
             {layerShapes.map(s=>{
               const b=bbox(s.points); const isSel=selIds.includes(s.id);
@@ -660,7 +681,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
             <h4>{sel.name} <span className="chip">{sel.kind}</span>{selIds.length>1 && <span className="chip ok">{selIds.length} selected</span>}{sel.groupId && <span className="chip">group</span>}</h4>
             <div className="grid2" style={{gap:8}}>
               <div><label>Stroke</label><input type="color" value={sel.stroke.startsWith('#')?sel.stroke:'#111827'} onChange={e=>mutateSel(s=>({...s,stroke:e.target.value}))}/></div>
-              <div><label>Weight (mm)</label><select value={sel.strokeWidthMm} onChange={e=>mutateSel(s=>({...s,strokeWidthMm:+e.target.value}))}>{LINE_WEIGHTS.map(w=><option key={w} value={w}>{w}</option>)}</select><span aria-hidden style={{display:'block',height:Math.max(1.5,sel.strokeWidthMm*7),background:'#1C1B17',marginTop:4,width:'100%'}}/></div>
+              <div><label>Rapidograph nib</label><div className="row" style={{gap:4}} role="group" aria-label="Rapidograph nib presets">{([0.13,0.25,0.35,0.5,0.7] as number[]).map(w=><button key={w} type="button" className={`nib-preset ${Math.abs(sel.strokeWidthMm-w)<0.001?'active':''}`} aria-pressed={Math.abs(sel.strokeWidthMm-w)<0.001} aria-label={`Nib ${w} millimetres`} title={`Rapidograph ${w} mm`} onClick={()=>mutateSel(s=>({...s,strokeWidthMm:w}))}><span aria-hidden style={{display:'block',width:34,height:Math.max(1.5,w*9),background:'currentColor'}}/><span style={{fontSize:11}}>{w}</span></button>)}</div><select aria-label="All line weights" value={sel.strokeWidthMm} onChange={e=>mutateSel(s=>({...s,strokeWidthMm:+e.target.value}))} style={{marginTop:4}}>{LINE_WEIGHTS.map(w=><option key={w} value={w}>{w} mm</option>)}</select></div>
               <div><label>Fill</label><select value={sel.fill} onChange={e=>mutateSel(s=>({...s,fill:e.target.value}))}><option value="none">None</option><option value="#111827">Solid black</option><option value="url(#hatch-brick)">Brick hatch</option><option value="url(#hatch-concrete)">Concrete hatch</option><option value="url(#hatch-earth)">Earth hatch</option><option value="url(#hatch-timber)">Timber hatch</option><option value="url(#hatch-glass)">Glass hatch</option><option value="url(#hatch-stone)">Stone hatch</option><option value="url(#hatch-insulation)">Insulation</option><option value="gradient">Gradient fill</option><option value="#fee2e2">Light red fill</option></select></div>
               {sel.fill==='gradient' && <div className="grid3" style={{gap:8}}><div><label>Gradient from</label><input type="color" value={sel.gradFrom||'#f59e0b'} onChange={e=>mutateSel(x=>({...x,gradFrom:e.target.value}))}/></div><div><label>Gradient to</label><input type="color" value={sel.gradTo||'#0f766e'} onChange={e=>mutateSel(x=>({...x,gradTo:e.target.value}))}/></div><div><label>Angle °</label><input type="number" value={sel.gradAngle??90} onChange={e=>mutateSel(x=>({...x,gradAngle:+e.target.value}))}/></div></div>}
             <label style={{display:'flex',gap:8,alignItems:'center',marginTop:8}}><input type="checkbox" style={{width:'auto'}} checked={!!sel.shadow} onChange={e=>mutateSel(x=>({...x,shadow:e.target.checked}))}/> Drop shadow</label>
@@ -723,6 +744,8 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
 
           <div className="panel">
             <h4>{tr('draw.layers')}</h4>
+            <label style={{display:'flex',gap:8,alignItems:'center'}}><input type="checkbox" style={{width:'auto'}} checked={underlayOn} onChange={e=>setUnderlayOn(e.target.checked)}/> Butter-paper underlay — active sheet photo at 35% under your ink</label>
+            <p className="muted small">Each butter sheet is a layer: eye toggles visibility, sliders set its translucency over the sheet below.</p>
             <div style={{display:'flex',flexDirection:'column',gap:5}}>
               {project.layers.map((l,idx)=>(
                 <React.Fragment key={l.id}><div className="row" style={{fontSize:'.88em'}}>

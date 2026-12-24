@@ -14,6 +14,8 @@
 - [x] Draw canvas summary: sr-only aria-live plain-English summary + toggleable visible summary bar
 - [x] Trace batch scan queue: multi-photo queue, sequential auto-scan, per-page Trace pN naming, cancel/clear
 - [x] QR class preset: scannable QR of the ?preset= link in Campus + printable QR card
+- [x] v4.0 studio-grade refactor: Draft/Sheet modes + 2D/3D toggle, 5-slot dock, Butter Paper layers + underlay, Rapidograph nib presets, 4 mood themes, Studio Kit grouping, 4-item mobile nav (Home/Studio/3D Check/Kit)
+- [x] Hybrid canvas+SVG renderer past 600 shapes; true-vector Direct PDF (pdf-lib primitives, canvas fallback); storage.persist + camera flush; createImageBitmap low-RAM decode; overscroll/gesture lock; SW chunk-recovery boundary
 - [x] Trace: import, perspective, clean, centreline + filled, calibrate, compare
 - [x] Orthographic: first/third angle, aligned views, conflicts, ambiguity, extrude, iso fallback
 - [x] Sheets: A0-A4, title block, grayscale, preflight, print PDF, tiling

@@ -34,7 +34,7 @@ test('create project -> draw line -> export .arch', async ({ page }) => {
   await expect.poll(() => shapesCount(page), { timeout: 15000 }).toBeGreaterThanOrEqual(0);
 
   // Draw a line with two canvas clicks (Line tool)
-  await page.getByRole('button', { name: /Draw ▾/ }).click();
+  await page.getByRole('button', { name: /Pen & Shapes|Draw ▾/ }).click();
   await page.locator('.flyout-menu button', { hasText: 'Line' }).first().click();
   const box = await page.locator('.canvas-wrap svg').boundingBox();
   if (!box) throw new Error('canvas svg not found');

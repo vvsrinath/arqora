@@ -145,6 +145,7 @@ export default function OrthoStudio({project, update, notify, goSheets}:Props){
       <div className="row wrap" style={{marginTop:12}}>
         {(['views','iso','2to3','section'] as const).map(t=><button key={t} className={`btn small ${tab===t?'':'secondary'}`} onClick={()=>setTab(t)}>{t==='views'?tr('ortho.views'):t==='iso'?tr('ortho.3d'):t==='section'?tr('ortho.section'):tr('ortho.2to3')}</button>)}
         <button className="btn small secondary" onClick={to2D}>3D → 2D projections</button>
+        <span className="mode-toggle" role="group" aria-label="2D or 3D view"><button className={tab!=='iso'?'active':''} aria-pressed={tab!=='iso'} onClick={()=>setTab('views')}>2D</button><button className={tab==='iso'?'active':''} aria-pressed={tab==='iso'} onClick={()=>setTab('iso')}>3D</button></span>
         <button className="btn small" onClick={makeOrthoSheet}>⎙ Make A3 sheet from these views</button>
       </div>
     </div>

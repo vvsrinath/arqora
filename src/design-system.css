@@ -414,3 +414,24 @@ button,.icon-btn{ min-height:44px; min-width:44px; }
 /* v4.0 Chrome gesture lock: no pull-to-refresh / overscroll chaining on Android Chrome */
 html,body{overscroll-behavior:none}
 .draw-canvas,.canvas-wrap{touch-action:none}
+
+/* ===== v4.0 studio moods + hairline drafting aesthetic ===== */
+:root{--radius:6px}
+[data-theme="light"]{--bg:#F6F3EB;--surface:#FFFDF7;--surface2:#F1EBDD;--text:#1A1917;--muted:#6E6759;--border:#DDD5C2;--accent:#D94E34;--accent2:#B23E28;--accent-soft:#FBE9E2}
+[data-theme="dark"]{--bg:#121212;--surface:#1A1A1A;--surface2:#222222;--text:#EAE5D9;--muted:#A39E93;--border:#333029;--accent:#E8623D;--accent2:#D94E34;--accent-soft:#2E211C}
+[data-theme="butter"]{--bg:#FDF6D8;--surface:#FFFDF0;--surface2:#F7EBC0;--text:#2A2620;--muted:#7A6F57;--border:#E3D5A8;--accent:#D94E34;--accent2:#B23E28;--accent-soft:#F3E3AC}
+[data-theme="blueprint"]{--bg:#0F2A4A;--surface:#14335C;--surface2:#1B4170;--text:#EAF2FF;--muted:#9FB8D8;--border:#2B4F7E;--accent:#FFB454;--accent2:#FF9E2C;--accent-soft:#1E4A7A}
+.btn,.icon-btn{border-radius:4px}
+input,select,textarea{border-radius:4px}
+.card,.panel{border-radius:6px}
+.chip{border-radius:4px}
+.mode-toggle{display:inline-flex;border:1px solid var(--border);border-radius:999px;overflow:hidden;background:var(--surface)}
+.mode-toggle button{border:0;background:transparent;padding:8px 18px;min-height:44px;font-weight:650;color:var(--muted)}
+.mode-toggle button.active{background:var(--text);color:var(--bg)}
+.primary-strip{transition:opacity .25s ease,transform .25s ease}
+.next-step-pill,.undo-dock{transition:opacity .25s ease}
+@media(min-width:761px){ body.drawing-active .draw-canvas .primary-strip{opacity:0;pointer-events:none;transform:translateX(-50%) translateY(-8px)} }
+body.drawing-active .next-step-pill,body.drawing-active .undo-dock{opacity:0;pointer-events:none}
+.nib-preset{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:6px 4px;border:1px solid var(--border);border-radius:6px;background:var(--surface);min-height:54px;flex:1}
+.nib-preset.active{border-color:var(--accent);background:var(--accent-soft);color:var(--text)}
+.nav-kit-label{font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:16px 6px 4px;font-weight:700}

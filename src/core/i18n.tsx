@@ -92,7 +92,7 @@ const D: Record<string, Record<Lang, string>> = {
   'tool.wall': { en: 'Wall', ta: 'Wall', hi: 'Wall' },
   'tool.angledim': { en: 'Angle', ta: 'Angle', hi: 'Angle' },
   'draw.snapping': { en: 'Snapping & grid', ta: 'ஒட்டுதல் & கட்டம்', hi: 'स्नैपिंग और ग्रिड' },
-  'draw.layers': { en: 'Layers', ta: 'அடுக்குகள்', hi: 'परतें' },
+  'draw.layers': { en: 'Butter Paper', ta: 'அடுக்குகள்', hi: 'परतें' },
   'draw.nothing': { en: 'Nothing selected', ta: 'எதுவும் தேர்ந்தெடுக்கப்படவில்லை', hi: 'कुछ नहीं चुना गया' },
   'draw.outliner': { en: 'Shape list (outliner)', ta: 'வடிவப் பட்டியல்', hi: 'आकृति सूची' },
   'draw.svgio': { en: 'SVG import / export', ta: 'SVG ஏற்றுமதி / இறக்குமதி', hi: 'SVG आयात / निर्यात' },
