@@ -751,3 +751,18 @@ describe('v4 vector PDF (pdf-lib primitives)',()=>{
     expect(bytes.length).toBeLessThan(300000); // tiny vs a 300-DPI A3 raster
   });
 });
+
+import { rasterDestRect, CANVAS_LAYER_THRESHOLD } from '../src/studios/vector/VectorStudio';
+describe('v4 hybrid canvas layer math',()=>{
+  it('identity view covers exactly; pan exposes edge; zoom-in stays covered',()=>{
+    expect(CANVAS_LAYER_THRESHOLD).toBe(600);
+    const id=rasterDestRect({x:0,y:0,k:1},{x:0,y:0,k:1},1600,1000);
+    expect(id.dx).toBe(0); expect(id.dy).toBe(0); expect(id.dw).toBe(1600); expect(id.dh).toBe(1000); expect(id.covers).toBe(true);
+    const pan=rasterDestRect({x:0,y:0,k:1},{x:100,y:0,k:1},1600,1000);
+    expect(pan.dx).toBe(-100); expect(pan.covers).toBe(false);
+    const zoom=rasterDestRect({x:0,y:0,k:1},{x:0,y:0,k:2},1600,1000);
+    expect(zoom.dw).toBe(3200); expect(zoom.covers).toBe(true);
+    const letter=rasterDestRect({x:0,y:0,k:1},{x:0,y:0,k:1},800,1000); // meet: scale .5, vertical offset 250
+    expect(letter.dw).toBe(800); expect(letter.dy).toBe(250);
+  });
+});

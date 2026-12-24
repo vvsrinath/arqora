@@ -6,7 +6,7 @@ import { simplifyPointsWasm } from '../../core/wasm/kernel';
 import { useT } from '../../core/i18n';
 import { parseDxf } from '../../core/geometry/dxf';
 import { shapesToDxf } from '../../core/geometry/dxfExport';
-import { shapeToSvg, shapesToSvg, parseSvg, gradientDef, shadowFilterDef } from '../../core/geometry/svg';
+import { shapeToSvg, shapesToSvg, parseSvg, gradientDef, shadowFilterDef, hatchDefs } from '../../core/geometry/svg';
 import { BLOCK_DEFS, blockShapes, type BlockKind } from '../../core/blocks';
 
 interface Props { project: ArqoraProject; update: (fn:(p:ArqoraProject)=>ArqoraProject, label?:string)=>void; updateLive?: (fn:(p:ArqoraProject)=>ArqoraProject)=>void; pushUndo?: (label?:string)=>void; commitLive?: (label?:string)=>void; mode: string; notify:(m:string)=>void; onOpenTrace:()=>void; onUndo?:()=>void; onRedo?:()=>void; onLoadSample?:()=>void; onLoadSampleKind?:(k:string)=>void; perfLight?: boolean; onPlaceOnSheet?: ()=>void; }
@@ -71,6 +71,19 @@ export function cadPrompt(tool: string, draftCount: number, typed: string, joinF
 }
 /** Multi-finger tap gestures (Procreate-style): 2-finger tap = undo, 3+ finger tap = redo. */
 /** Plain-English canvas summary for screen readers + the status bar. Pure + exported for tests. */
+/** Past this many visible shapes, static ink moves to a cached <canvas> raster;
+ *  only selected shapes + live previews stay as SVG DOM (60fps pan/zoom on low-RAM phones). */
+export const CANVAS_LAYER_THRESHOLD = 600;
+/** Destination rect (css px) for a cached raster rendered at view c, drawn at view v. Pure + exported for tests. */
+export function rasterDestRect(c: { x: number; y: number; k: number }, v: { x: number; y: number; k: number }, cssW: number, cssH: number) {
+  const vbW0 = 1600 / c.k, vbH0 = 1000 / c.k;
+  const vbW1 = 1600 / v.k, vbH1 = 1000 / v.k;
+  const s1 = Math.min(cssW / vbW1, cssH / vbH1);
+  const off1x = (cssW - vbW1 * s1) / 2, off1y = (cssH - vbH1 * s1) / 2;
+  const dx = off1x + (c.x - v.x) * s1, dy = off1y + (c.y - v.y) * s1;
+  const dw = vbW0 * s1, dh = vbH0 * s1;
+  return { dx, dy, dw, dh, covers: dx <= 1 && dy <= 1 && dx + dw >= cssW - 1 && dy + dh >= cssH - 1 };
+}
 export function canvasSummary(shapes: { kind: string; name: string }[]): string {
   if (!shapes.length) return 'Canvas summary: empty canvas — no shapes yet.';
   const count=(pred:(s:{kind:string;name:string})=>boolean)=>shapes.filter(pred).length;
@@ -148,6 +161,47 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   const dxfRef=useRef<HTMLInputElement>(null);
 
   const visibleShapes=useMemo(()=> project.shapes.filter(s=>{ const l=project.layers.find(x=>x.id===s.layerId); return !l||l.visible; }),[project.shapes,project.layers]);
+  const useCanvasLayer = visibleShapes.length > CANVAS_LAYER_THRESHOLD;
+  const staticShapes = useMemo(()=> useCanvasLayer? visibleShapes.filter(x=>!selIds.includes(x.id)) : [],[useCanvasLayer,visibleShapes,selIds]);
+  const staticKey = useMemo(()=>{ let h=0; for(const sh of staticShapes){ h=(h*31 + sh.id.length*7 + sh.points.length*131 + Math.round(sh.strokeWidthMm*1000) + (sh.fill?.length||0) + (sh.text?.length||0)) | 0; } return `${staticShapes.length}:${h}:${project.layers.map(l=>l.id+(l.visible?'1':'0')+(l.opacity??1)+(l.blendMode||'normal')).join(',')}`; },[staticShapes,project.layers]);
+  const rasterCanvasRef=useRef<HTMLCanvasElement|null>(null);
+  const rasterCacheRef=useRef<{img:HTMLImageElement; key:string; view:{x:number;y:number;k:number}; w:number; h:number; dpr:number}|null>(null);
+  const rasterPendingRef=useRef(false);
+  const viewRefNow=useRef(view); viewRefNow.current=view;
+  const staticRefNow=useRef<Shape[]>([]); staticRefNow.current=staticShapes;
+  const staticKeyNow=useRef(''); staticKeyNow.current=staticKey;
+  const drawRasterCached=useCallback(()=>{
+    const cv=rasterCanvasRef.current; const cache=rasterCacheRef.current; if(!cv||!cache?.img) return false;
+    const svg=svgRef.current; const cssW=svg?.clientWidth||cv.clientWidth; const cssH=svg?.clientHeight||cv.clientHeight; if(!cssW||!cssH) return false;
+    const dpr=Math.min(2, window.devicePixelRatio||1);
+    if(cv.width!==Math.round(cssW*dpr)||cv.height!==Math.round(cssH*dpr)){ cv.width=Math.round(cssW*dpr); cv.height=Math.round(cssH*dpr); }
+    const r=rasterDestRect(cache.view, viewRefNow.current, cssW, cssH);
+    const ctx=cv.getContext('2d'); if(!ctx) return false;
+    ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,cssW,cssH);
+    ctx.drawImage(cache.img, r.dx, r.dy, r.dw, r.dh);
+    return r.covers;
+  },[]);
+  const rasterizeStatic=useCallback(()=>{
+    if(rasterPendingRef.current) return; rasterPendingRef.current=true;
+    const svgEl=svgRef.current; const cssW=svgEl?.clientWidth||800; const cssH=svgEl?.clientHeight||560;
+    const dpr=Math.min(2, window.devicePixelRatio||1);
+    const v=viewRefNow.current; const vbW=1600/v.k, vbH=1000/v.k;
+    const statics=staticRefNow.current;
+    const effFill=(sh:Shape)=> sh.kind==='hatch'? (sh.fill&&sh.fill!=='none'? sh.fill:'url(#hatch-concrete)') : sh.fill;
+    const svgStr=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${v.x} ${v.y} ${vbW} ${vbH}" width="${Math.round(cssW*dpr)}" height="${Math.round(cssH*dpr)}" preserveAspectRatio="xMidYMid meet"><defs>${hatchDefs()}${statics.filter(sh=>sh.fill==='gradient').map(sh=>gradientDef(sh)).join('')}${statics.some(sh=>sh.shadow)? shadowFilterDef():''}</defs>${statics.map(sh=>shapeToSvg({...sh,fill:effFill(sh)},1.6/v.k)).join('')}</svg>`;
+    const url=URL.createObjectURL(new Blob([svgStr],{type:'image/svg+xml'}));
+    const im=new Image();
+    im.onload=()=>{ URL.revokeObjectURL(url); rasterCacheRef.current={img:im, key:staticKeyNow.current, view:{...v}, w:cssW, h:cssH, dpr}; rasterPendingRef.current=false; drawRasterCached(); const c=rasterCacheRef.current; const vn=viewRefNow.current; if(c && (c.key!==staticKeyNow.current || vn.k/c.view.k<0.75 || vn.k/c.view.k>1.33 || Math.abs(vn.x-c.view.x)>1 || Math.abs(vn.y-c.view.y)>1)) rasterizeStatic(); };
+    im.onerror=()=>{ URL.revokeObjectURL(url); rasterPendingRef.current=false; };
+    im.src=url;
+  },[drawRasterCached]);
+  useEffect(()=>{
+    if(!useCanvasLayer){ rasterCacheRef.current=null; const cv=rasterCanvasRef.current; if(cv){ const ctx=cv.getContext('2d'); ctx?.clearRect(0,0,cv.width,cv.height); } return; }
+    const cache=rasterCacheRef.current;
+    const drew=drawRasterCached();
+    const ratio=cache? view.k/cache.view.k : 99;
+    if(!cache || cache.key!==staticKey || ratio<0.75 || ratio>1.33 || !drew) rasterizeStatic();
+  },[useCanvasLayer, staticKey, view.x, view.y, view.k, drawRasterCached, rasterizeStatic]);
   // Auto-fit view to the drawing when a project is opened (demo/traced/DXF imports can be far from origin)
   const fittedForRef=useRef<string>('');
   useEffect(()=>{ if(fittedForRef.current===project.id) return; fittedForRef.current=project.id;
@@ -483,7 +537,8 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
         <button className="btn secondary" style={{minHeight:56}} onClick={onOpenTrace}>📷 Trace a photo</button>
       </div>
       {project.shapes.length<3 && <div className="beginner-newhere"><strong>New here?</strong> <span className="muted">Start easy:</span> <button className="btn small" style={{marginLeft:8}} onClick={()=>{ const cx=view.x+(1600/view.k)/2, cy=view.y+(1000/view.k)/2; commitShape(makeShape({kind:'rect',layerId:'walls',name:'My first room',points:[{x:cx-1500,y:cy-1000},{x:cx+1500,y:cy+1000}],strokeWidthMm:0.5})); notify('Room rectangle added — click it and drag to move, or press Delete to remove.'); }}>Draw a room for me</button> <button className="btn small secondary" onClick={onOpenTrace}>Or trace a photo →</button> <span className="muted small">Tip: type a number while drawing, then Enter, to place a point at an exact distance.</span></div>}</div>}
-          <svg ref={svgRef} viewBox={`${view.x} ${view.y} ${vbW} ${vbH}`} width="100%" height={560} style={{background:'var(--surface)',cursor: tool==='pan'?'grab':'crosshair',height:'100%'}}
+          {useCanvasLayer && <canvas ref={rasterCanvasRef} data-testid="static-raster" aria-hidden style={{position:'absolute',inset:0,width:'100%',height:'100%',pointerEvents:'none'}}/>}
+          <svg ref={svgRef} viewBox={`${view.x} ${view.y} ${vbW} ${vbH}`} width="100%" height={560} style={{background: useCanvasLayer? 'transparent':'var(--surface)',cursor: tool==='pan'?'grab':'crosshair',height:'100%'}}
             onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={e=>{ pointersRef.current.delete(e.pointerId); if(pointersRef.current.size<2) pinchRef.current=null; if(longPressRef.current) clearTimeout(longPressRef.current); }} onDoubleClick={onDouble} onWheel={onWheel} onContextMenu={e=>{ e.preventDefault(); const w=toWorld(e); for(let i=project.shapes.length-1;i>=0;i--){ if(hitTest(project.shapes[i]!,w,10/view.k)){ setSelId(project.shapes[i]!.id); const r=svgRef.current?.getBoundingClientRect(); setCtxMenu({x:e.clientX-(r?.left||0),y:e.clientY-(r?.top||0),id:project.shapes[i]!.id}); return; } } setCtxMenu(null); }} role="img" aria-label="Drawing canvas">
             <defs>
               <pattern id="gridp" width="100" height="100" patternUnits="userSpaceOnUse"><path d="M100 0H0V100" fill="none" stroke="var(--gridline)" strokeWidth="1"/></pattern>
@@ -501,6 +556,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
 {project.layers.filter(l=>l.visible).map(layer=>{ const layerShapes=visibleShapes.filter(x=>x.layerId===layer.id); if(!layerShapes.length) return null; return <g key={layer.id} opacity={layer.opacity??1} style={layer.blendMode&&layer.blendMode!=='normal'?{mixBlendMode:layer.blendMode}:undefined}>
             {layerShapes.map(s=>{
               const b=bbox(s.points); const isSel=selIds.includes(s.id);
+              if(useCanvasLayer && !isSel) return null; // static ink lives on the cached canvas
               const effFill = s.kind==='hatch' ? (s.fill && s.fill!=='none'? s.fill:'url(#hatch-concrete)') : s.fill;
               const renderShape={...s, fill:effFill};
               return <g key={s.id}>
@@ -512,7 +568,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
               </g>;
             })}
             </g>; })}
-            {visibleShapes.filter(x=>!project.layers.some(l=>l.id===x.layerId)).map(s=>{ const b=bbox(s.points); const isSel=selIds.includes(s.id); const effFill=s.fill; return <g key={s.id}><g dangerouslySetInnerHTML={{__html: shapeToSvg({...s,fill:effFill},1/view.k*1.6)}} />{isSel && <rect x={b.x1-15} y={b.y1-15} width={Math.max(20,b.x2-b.x1+30)} height={Math.max(20,b.y2-b.y1+30)} fill="none" stroke="#B4552D" strokeWidth={2/view.k} strokeDasharray="8 4"/>}</g>; })}
+            {visibleShapes.filter(x=>!project.layers.some(l=>l.id===x.layerId) && (!useCanvasLayer || selIds.includes(x.id))).map(s=>{ const b=bbox(s.points); const isSel=selIds.includes(s.id); const effFill=s.fill; return <g key={s.id}><g dangerouslySetInnerHTML={{__html: shapeToSvg({...s,fill:effFill},1/view.k*1.6)}} />{isSel && <rect x={b.x1-15} y={b.y1-15} width={Math.max(20,b.x2-b.x1+30)} height={Math.max(20,b.y2-b.y1+30)} fill="none" stroke="#B4552D" strokeWidth={2/view.k} strokeDasharray="8 4"/>}</g>; })}
 {tool==='select' && selIds.length>0 && (()=>{ const selSh=project.shapes.filter(x=>selIds.includes(x.id)); if(!selSh.length) return null; const bb=bbox(selSh.flatMap(x=>x.points)); const cx=(bb.x1+bb.x2)/2, cy=(bb.y1+bb.y2)/2; const hs:Vec[]=[{x:bb.x1,y:bb.y1},{x:cx,y:bb.y1},{x:bb.x2,y:bb.y1},{x:bb.x2,y:cy},{x:bb.x2,y:bb.y2},{x:cx,y:bb.y2},{x:bb.x1,y:bb.y2},{x:bb.x1,y:cy}]; const rot={x:cx,y:bb.y1-46/view.k-14};
         return <g pointerEvents="none"><rect x={bb.x1} y={bb.y1} width={Math.max(10,bb.x2-bb.x1)} height={Math.max(10,bb.y2-bb.y1)} fill="none" stroke="#B4552D" strokeWidth={1.6/view.k}/><line x1={cx} y1={bb.y1} x2={rot.x} y2={rot.y} stroke="#B4552D" strokeWidth={1.6/view.k}/><circle cx={rot.x} cy={rot.y} r={11/view.k+4} fill="#fff" stroke="#B4552D" strokeWidth={2/view.k}/><text x={rot.x} y={rot.y+5/view.k+2} textAnchor="middle" fontSize={13/view.k+3} fill="#B4552D" fontWeight="700">↻</text>{hs.map((h,i)=><rect key={i} x={h.x-(8/view.k+2)} y={h.y-(8/view.k+2)} width={(8/view.k+2)*2} height={(8/view.k+2)*2} fill="#fff" stroke="#B4552D" strokeWidth={1.8/view.k}/>)}</g>; })()}
             {previewDraft && <g dangerouslySetInnerHTML={{__html: shapeToSvg(previewDraft)}}/>}
