@@ -1,6 +1,7 @@
 # Feature checklist
 - [x] Project create/save/reopen/export/import .arch, autosave recovery (IndexedDB)
 - [x] Vector draw/edit/select/snap/layers/undo/redo/SVG import-export
+- [x] Block Library (door/double-door/window/stair U+L/WC/basin/tree/person stamps, grouped, proper layers), Wall tool (double-line polygon, 100–300mm), Angle dimension (3-click)
 - [x] Trace: import, perspective, clean, centreline + filled, calibrate, compare
 - [x] Orthographic: first/third angle, aligned views, conflicts, ambiguity, extrude, iso fallback
 - [x] Sheets: A0-A4, title block, grayscale, preflight, print PDF, tiling

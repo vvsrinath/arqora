@@ -510,3 +510,63 @@ describe('cad prompt (live instruction bar)',()=>{
     expect(cadPrompt('pencil',0,'')).toMatch(/draw freely/i);
   });
 });
+
+import { blockShapes, BLOCK_DEFS, type BlockKind } from '../src/core/blocks';
+import { wallPolygonPoints, angleDegAt } from '../src/core/geometry/utils';
+import { shapeToSvg } from '../src/core/geometry/svg';
+describe('block library + wall + angular (3.6)',()=>{
+  it('every block kind yields finite, non-empty shapes at the origin offset',()=>{
+    for(const def of BLOCK_DEFS){
+      const shapes=blockShapes(def.kind as BlockKind,{x:1000,y:2000});
+      expect(shapes.length,def.kind).toBeGreaterThan(0);
+      for(const sh of shapes){
+        expect(sh.points.length,def.kind).toBeGreaterThanOrEqual(2);
+        for(const pt of sh.points){ expect(Number.isFinite(pt.x),def.kind).toBe(true); expect(Number.isFinite(pt.y),def.kind).toBe(true); }
+        expect(Number.isFinite(sh.strokeWidthMm)).toBe(true);
+      }
+    }
+  });
+  it('door block spans 900mm, window 1500mm, stair has UP text',()=>{
+    const door=blockShapes('door',{x:0,y:0});
+    const xs=door.flatMap(s=>s.points.map(p=>p.x));
+    expect(Math.max(...xs)-Math.min(...xs)).toBeGreaterThanOrEqual(900);
+    const win=blockShapes('window',{x:0,y:0});
+    const winRect=win.find(s=>s.kind==='rect')!;
+    expect(Math.abs(winRect.points[1].x-winRect.points[0].x)).toBe(1500);
+    expect(blockShapes('stairU',{x:0,y:0}).some(s=>s.kind==='text'&&s.text==='UP')).toBe(true);
+    expect(blockShapes('stairL',{x:0,y:0}).some(s=>s.kind==='text'&&s.text==='UP')).toBe(true);
+    // person stays ~1700 tall (head top ~20 to feet 1300 + head circle) and tree is centred on origin
+    const person=blockShapes('person',{x:0,y:0});
+    const ys=person.flatMap(s=>s.points.map(p=>p.y));
+    expect(Math.max(...ys)).toBeLessThanOrEqual(1400);
+    const tree=blockShapes('tree',{x:500,y:500});
+    expect(tree[0].points[0]).toEqual({x:500,y:500});
+  });
+  it('wall polygon offsets ±t/2 perpendicular, length preserved',()=>{
+    const w=wallPolygonPoints({x:0,y:0},{x:1000,y:0},200);
+    expect(w).toEqual([{x:0,y:100},{x:1000,y:100},{x:1000,y:-100},{x:0,y:-100}]);
+    const d=wallPolygonPoints({x:0,y:0},{x:300,y:400},100);
+    const edge=Math.hypot(d[1].x-d[0].x,d[1].y-d[0].y); expect(edge).toBeCloseTo(500);
+    const width=Math.hypot(d[3].x-d[0].x,d[3].y-d[0].y); expect(width).toBeCloseTo(100);
+    // degenerate zero-length wall does not throw NaN
+    const z=wallPolygonPoints({x:5,y:5},{x:5,y:5},200);
+    expect(z.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y))).toBe(true);
+  });
+  it('angleDegAt: right 90, straight 180, acute 45-ish',()=>{
+    expect(angleDegAt({x:0,y:0},{x:100,y:0},{x:0,y:100})).toBeCloseTo(90,5);
+    expect(angleDegAt({x:0,y:0},{x:100,y:0},{x:-100,y:0})).toBeCloseTo(180,5);
+    expect(angleDegAt({x:0,y:0},{x:100,y:0},{x:100,y:100})).toBeCloseTo(45,5);
+    expect(angleDegAt({x:50,y:50},{x:150,y:50},{x:50,y:-50})).toBeCloseTo(90,5);
+  });
+  it('angular shape renders arc + degree label',()=>{
+    const svg=shapeToSvg(mk2({kind:'angular',name:'Angle',points:[{x:0,y:0},{x:1000,y:0},{x:0,y:1000}],text:'90.0°'}) as any);
+    expect(svg).toContain('<polyline');
+    expect(svg).toContain('90.0°');
+  });
+  it('wall shape as committed (polygon on walls layer) hit-tests as closed polygon',()=>{
+    const wall=mk2({kind:'polygon',layerId:'walls',name:'Wall',points:wallPolygonPoints({x:0,y:0},{x:3000,y:0},200),fill:'url(#hatch-concrete)'});
+    expect(wall.kind).toBe('polygon'); expect(wall.points.length).toBe(4);
+    const svg=shapeToSvg(wall as any);
+    expect(svg).toContain('<polygon');
+  });
+});

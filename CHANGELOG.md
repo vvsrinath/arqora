@@ -259,3 +259,11 @@
 - Fixes: double-click Fit only on empty canvas (no zoom hijack when double-clicking shapes); text hit-area sized from text length/lines; traced auto-dimension text sized to sheet-mm.
 - Live QA sweep across Draw/Ortho/Sheets/Utilities/Review interactions: zero console errors.
 - Tests: 90 pass.
+
+## 3.6.0 — Block Library + Wall tool + Angular dimension
+- Block Library (Draw ▦ Blocks / inspector panel): single & double door swings, window, U/L stairs with UP arrows, WC, basin, tree, person — inserted at the snapped cursor as grouped shapes on their proper layers (doors/windows/furniture/text), ghost preview while placing, repeat placement until Esc/Cancel. Verified live: door inserted (3 grouped shapes), zero console errors.
+- Wall tool: 2 clicks → double-line wall polygon with real thickness (100 internal / 115 / 200 external / 230 / 300 mm selector in the context bar), concrete-hatch poché on the Walls layer, typed-distance entry supported. Verified live (hatched wall committed).
+- Angular dimension: 3 clicks (vertex → edge 1 → edge 2) → arc + degree label on the Dimensions layer; live step prompt (1/3, 2/3, 3/3) and angle preview. Verified live: "Angle 90.9°" selected on a right-angle click test.
+- New geometry helpers: wallPolygonPoints, angleDegAt (unit-tested: offsets, 90°/180°/45° cases, degenerate wall); angular SVG rendering for canvas/export/Sheets.
+- Tests: 108 pass.
+- Known limits: wall openings are punched by erasing a segment then inserting a door/window block (click-to-punch openings not yet built); block sizes are standard defaults — resize/rotate with selection handles.

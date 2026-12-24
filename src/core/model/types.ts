@@ -1,6 +1,6 @@
 export type Vec = { x: number; y: number };
-export type Tool = 'select'|'line'|'polyline'|'rect'|'circle'|'polygon'|'freehand'|'text'|'dimension'|'leader'|'arc'|'bezier'|'hatch'|'pan'|'node'|'measure'|'ellipse'|'pencil'|'eraser'|'fill'|'join';
-export type ShapeKind = 'line'|'polyline'|'rect'|'circle'|'ellipse'|'polygon'|'path'|'text'|'dimension'|'leader'|'arc'|'hatch';
+export type Tool = 'select'|'line'|'polyline'|'rect'|'circle'|'polygon'|'freehand'|'text'|'dimension'|'leader'|'arc'|'bezier'|'hatch'|'pan'|'node'|'measure'|'ellipse'|'pencil'|'eraser'|'fill'|'join'|'wall'|'angledim';
+export type ShapeKind = 'line'|'polyline'|'rect'|'circle'|'ellipse'|'polygon'|'path'|'text'|'dimension'|'leader'|'arc'|'hatch'|'angular';
 export interface Shape {
   id: string; kind: ShapeKind; layerId: string; name: string;
   points: Vec[]; // world mm (drawing units). For rect: [x1,y1,x2,y2]; circle centre+r in points[1]!.x ; text content

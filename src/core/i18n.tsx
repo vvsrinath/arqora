@@ -89,6 +89,8 @@ const D: Record<string, Record<Lang, string>> = {
   'tool.eraser': { en: 'Eraser', ta: 'Eraser', hi: 'Eraser' },
   'tool.fill': { en: 'Fill', ta: 'Fill', hi: 'Fill' },
   'tool.join': { en: 'Join', ta: 'Join', hi: 'Join' },
+  'tool.wall': { en: 'Wall', ta: 'Wall', hi: 'Wall' },
+  'tool.angledim': { en: 'Angle', ta: 'Angle', hi: 'Angle' },
   'draw.snapping': { en: 'Snapping & grid', ta: 'ஒட்டுதல் & கட்டம்', hi: 'स्नैपिंग और ग्रिड' },
   'draw.layers': { en: 'Layers', ta: 'அடுக்குகள்', hi: 'परतें' },
   'draw.nothing': { en: 'Nothing selected', ta: 'எதுவும் தேர்ந்தெடுக்கப்படவில்லை', hi: 'कुछ नहीं चुना गया' },

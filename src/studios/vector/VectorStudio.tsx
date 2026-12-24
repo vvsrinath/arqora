@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ArqoraProject, Shape, Tool, Vec } from '../../core/model/types';
 import { LINE_WEIGHTS, DASHES, makeShape, uid } from '../../core/model/types';
-import { bbox, hitTest, snapPoint, dist, douglasPeucker, offsetPolyline, rotatePts, scalePts, mirrorPts, polygonArea, perimeter, trimPath, extendPath, findHatchTarget, joinPaths, splitPath, cloneShapesWithOffset, filletPath, alignDeltas, chaikin, joinPathsAt, shapesInMarquee } from '../../core/geometry/utils';
+import { bbox, hitTest, snapPoint, dist, douglasPeucker, offsetPolyline, rotatePts, scalePts, mirrorPts, polygonArea, perimeter, trimPath, extendPath, findHatchTarget, joinPaths, splitPath, cloneShapesWithOffset, filletPath, alignDeltas, chaikin, joinPathsAt, shapesInMarquee, wallPolygonPoints, angleDegAt } from '../../core/geometry/utils';
 import { simplifyPointsWasm } from '../../core/wasm/kernel';
 import { useT } from '../../core/i18n';
 import { parseDxf } from '../../core/geometry/dxf';
 import { shapesToDxf } from '../../core/geometry/dxfExport';
 import { shapeToSvg, shapesToSvg, parseSvg, gradientDef, shadowFilterDef } from '../../core/geometry/svg';
+import { BLOCK_DEFS, blockShapes, type BlockKind } from '../../core/blocks';
 
 interface Props { project: ArqoraProject; update: (fn:(p:ArqoraProject)=>ArqoraProject, label?:string)=>void; updateLive?: (fn:(p:ArqoraProject)=>ArqoraProject)=>void; pushUndo?: (label?:string)=>void; commitLive?: (label?:string)=>void; mode: string; notify:(m:string)=>void; onOpenTrace:()=>void; onUndo?:()=>void; onRedo?:()=>void; onLoadSample?:()=>void; onLoadSampleKind?:(k:string)=>void; }
 
@@ -32,10 +33,13 @@ const TOOLS: {id:Tool; label:string; icon:string; hint:string}[] = [
   {id:'eraser',label:'Eraser',icon:'⌫',hint:'Click or drag over shapes to erase them. Undo brings them back.'},
   {id:'fill',label:'Fill',icon:'🪣',hint:'Click a closed shape to fill it with the fill colour.'},
   {id:'join',label:'Join',icon:'🔗',hint:'Click an endpoint dot, then the other shape’s endpoint dot, to join them.'},
+  {id:'wall',label:'Wall',icon:'🧱',hint:'Click two points — a double-line wall with real thickness (set thickness in the bar above the canvas).'},
+  {id:'angledim',label:'Angle Dimension',icon:'∠',hint:'Click the vertex, then a point on each edge — shows the angle in degrees.'},
 ];
 
-const TOOL_GROUP: Record<string,string> = { select:'Edit', pan:'Edit', node:'Edit', eraser:'Edit', join:'Edit', line:'Basic', rect:'Basic', circle:'Basic', ellipse:'Basic', polygon:'Basic', pencil:'Basic', fill:'Basic', polyline:'Path', arc:'Path', bezier:'Path', freehand:'Path', text:'Annotate', dimension:'Annotate', leader:'Annotate', hatch:'Annotate', measure:'Annotate' };
-export function cadPrompt(tool: string, draftCount: number, typed: string, joinFirst: boolean): string {
+const TOOL_GROUP: Record<string,string> = { select:'Edit', pan:'Edit', node:'Edit', eraser:'Edit', join:'Edit', line:'Basic', rect:'Basic', circle:'Basic', ellipse:'Basic', polygon:'Basic', pencil:'Basic', fill:'Basic', polyline:'Path', arc:'Path', bezier:'Path', freehand:'Path', text:'Annotate', dimension:'Annotate', angledim:'Annotate', leader:'Annotate', hatch:'Annotate', measure:'Annotate', wall:'Basic' };
+export function cadPrompt(tool: string, draftCount: number, typed: string, joinFirst: boolean, blockKind?: string | null): string {
+  if (blockKind) return 'Insert block: tap the canvas to place it — Esc cancels';
   if (typed) return 'Length: ' + typed + ' mm — Enter to place';
   if (joinFirst) return 'JOIN: pick second endpoint';
   if (draftCount > 0) return 'Specify next point — or type a length in mm + Enter';
@@ -52,6 +56,8 @@ export function cadPrompt(tool: string, draftCount: number, typed: string, joinF
     pencil: 'Pencil: draw freely — smooth sketch lines',
     text: 'Text: tap where the text goes, then type in Properties',
     dimension: 'Dimension: tap two points to measure between them',
+    wall: 'Wall: tap start, then tap end (thickness from the bar above)',
+    angledim: 'Angle: tap the vertex, then one point on each edge',
     leader: 'Leader: tap points, then add the note in Properties',
     hatch: 'Hatch: tap inside a closed shape to fill it',
     measure: 'Measure: tap two points',
@@ -87,12 +93,15 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   const [marquee,setMarquee]=useState<{x1:number;y1:number;x2:number;y2:number}|null>(null);
   const [moreOpen,setMoreOpen]=useState(false);
   const [openGroup,setOpenGroup]=useState<string|null>(null);
-  const TOOL_KEYS: Record<string,string> = {line:'L',rect:'R',circle:'C',ellipse:'O',polyline:'',pencil:'P',freehand:'',text:'T',dimension:'D',leader:'',hatch:'H',measure:'M',select:'V',node:'',pan:'',eraser:'X',fill:'',join:'',arc:''};
+  const TOOL_KEYS: Record<string,string> = {line:'L',rect:'R',circle:'C',ellipse:'O',polyline:'',pencil:'P',freehand:'',text:'T',dimension:'D',leader:'',hatch:'H',measure:'M',select:'V',node:'',pan:'',eraser:'X',fill:'',join:'',wall:'W',angledim:'',arc:''};
   const [inspectorOpen,setInspectorOpen]=useState(false);
   const prevSelCount=useRef(0);
   useEffect(()=>{ if(selIds.length>0&&prevSelCount.current===0) setInspectorOpen(true); prevSelCount.current=selIds.length; },[selIds.length]);
   const [loupe,setLoupe]=useState<{cx:number;cy:number;wx:number;wy:number}|null>(null);
   const [joinFirst,setJoinFirst]=useState<{id:string;end:'start'|'end'}|null>(null);
+  const [blockKind,setBlockKind]=useState<BlockKind|null>(null);
+  const [wallT,setWallT]=useState(200);
+  useEffect(()=>{ setBlockKind(null); },[tool]);
   const [fillColor,setFillColor]=useState('#fee2e2');
   const [arrN,setArrN]=useState(3); const [arrDx,setArrDx]=useState(500);
   const [rotDeg,setRotDeg]=useState(15); const [scaleF,setScaleF]=useState(1.25); const [offDist,setOffDist]=useState(100); const [filletR,setFilletR]=useState(100);
@@ -139,6 +148,20 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
     setSnapKind(r.kind); return out; },[project.shapes,snap,draft,draftPts,angleLock]);
 
   const commitShape=(s:Shape)=>{ update(p=>{ const np={...p, shapes:[...p.shapes,s]}; return np; }); setSelId(s.id); };
+  const placeBlock=(pt:Vec)=>{
+    if(!blockKind) return;
+    const gid=uid();
+    const resolveLayer=(id:string)=> project.layers.some(l=>l.id===id)? id : activeLayer;
+    const layerColor=(id:string)=>{ const c=project.layers.find(l=>l.id===resolveLayer(id))?.color; return c&&c.startsWith('#')? c : '#111827'; };
+    const def=BLOCK_DEFS.find(b=>b.kind===blockKind);
+    const news=blockShapes(blockKind,pt).map(bs=>{
+      const layerId=resolveLayer(bs.layerId);
+      return makeShape({kind:bs.kind as Shape['kind'],layerId,name:`${def?.label||blockKind}`,points:bs.points,text:bs.text,fontSizeMm: bs.kind==='text'? 180 : undefined,stroke:layerColor(layerId),strokeWidthMm:bs.strokeWidthMm,fill:'none',dash:'',groupId:gid});
+    });
+    update(p=>({...p,shapes:[...p.shapes,...news]}));
+    setSelIds(news.map(x=>x.id));
+    notify(`${def?.label||blockKind} inserted (${news.length} shape(s), grouped) — tap again to place another, Esc to stop. Drag to move.`);
+  };
 
   const scaleDen = parseFloat((project.scale||'1:50').split(':')[1]!||'50')||50;
   const feedPoint=(pt:Vec)=>{
@@ -149,6 +172,8 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
     else if(tool==='ellipse'&&draftPts.length===1){ commitShape(makeShape({...base,kind:'ellipse',name:'Ellipse',points:[draftPts[0]!,pt]})); setDraftPts([]); }
     else if(tool==='dimension'&&draftPts.length===1){ const len=dist(draftPts[0]!,pt); commitShape(makeShape({...base,kind:'dimension',layerId:'dimensions',name:'Dimension',points:[draftPts[0]!,pt],text:String(Math.round(len)),stroke:'#b45309'})); setDraftPts([]); }
     else if(tool==='measure'&&draftPts.length===1){ notify('Distance: '+dist(draftPts[0]!,pt).toFixed(0)+' mm ('+(dist(draftPts[0]!,pt)/1000).toFixed(3)+' m)'); setDraftPts([]); }
+    else if(tool==='wall'&&draftPts.length===1){ const layerId=project.layers.some(l=>l.id==='walls')?'walls':activeLayer; commitShape(makeShape({...base,kind:'polygon',layerId,name:'Wall '+Math.round(dist(draftPts[0]!,pt))+' mm long',points:wallPolygonPoints(draftPts[0]!,pt,wallT),fill:'url(#hatch-concrete)',strokeWidthMm:0.5})); setDraftPts([]); }
+    else if(tool==='angledim'&&draftPts.length===2){ const deg=angleDegAt(draftPts[0]!,draftPts[1]!,pt); commitShape(makeShape({...base,kind:'angular',layerId:'dimensions',name:'Angle '+deg.toFixed(1)+'°',points:[draftPts[0]!,draftPts[1]!,pt],text:deg.toFixed(1)+'°',stroke:'#b45309'})); setDraftPts([]); }
     else setDraftPts(prev=>[...prev,pt]);
   };
   const onDown=(e:React.PointerEvent)=>{
@@ -157,10 +182,11 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
     if(pointersRef.current.size>1) return;
     try{ svgRef.current?.setPointerCapture(e.pointerId); }catch{}
     if(longPressRef.current) clearTimeout(longPressRef.current);
-    if(tool==='select'||tool==='node'){ const sx=e.clientX, sy=e.clientY; longPressRef.current=setTimeout(()=>{ const w0=toWorld({clientX:sx,clientY:sy}); for(let i2=project.shapes.length-1;i2>=0;i2--){ if(hitTest(project.shapes[i2]!,w0,10/view.k)){ setSelId(project.shapes[i2]!.id); const r=svgRef.current?.getBoundingClientRect(); setCtxMenu({x:sx-(r?.left||0),y:sy-(r?.top||0),id:project.shapes[i2]!.id}); break; } } },650); }
+    if(!blockKind&&(tool==='select'||tool==='node')){ const sx=e.clientX, sy=e.clientY; longPressRef.current=setTimeout(()=>{ const w0=toWorld({clientX:sx,clientY:sy}); for(let i2=project.shapes.length-1;i2>=0;i2--){ if(hitTest(project.shapes[i2]!,w0,10/view.k)){ setSelId(project.shapes[i2]!.id); const r=svgRef.current?.getBoundingClientRect(); setCtxMenu({x:sx-(r?.left||0),y:sy-(r?.top||0),id:project.shapes[i2]!.id}); break; } } },650); }
     const raw=toWorld(e); let p=snapped(raw); if(tool==='pencil') p=raw; setCursor(p);
     if(e.pointerType==='touch' && ((dragRef.current && ['node','move','transform','rotate'].includes(dragRef.current.mode)) || draftPts.length>0)) setLoupe({cx:e.clientX,cy:e.clientY,wx:p.x,wy:p.y});
     { const sk=snapKind; if(sk && sk!==prevSnapRef.current){ prevSnapRef.current=sk; try{ navigator.vibrate?.(10); }catch{} } if(!sk) prevSnapRef.current=''; }
+    if(blockKind){ placeBlock(p); return; }
     if(tool==='pan'){ dragRef.current={mode:'pan',start:raw,orig:null,nodeIdx:-1,shapeId:''}; return; }
     if(tool==='eraser'){ let hit=false; for(let i2=project.shapes.length-1;i2>=0;i2--){ if(hitTest(project.shapes[i2]!,p,18/view.k)){ const nm=project.shapes[i2]!.name; const id2=project.shapes[i2]!.id; update(pr=>({...pr,shapes:pr.shapes.filter(x=>x.id!==id2)})); hit=true; notify('Erased '+nm+'. Undo to restore.'); break; } } dragRef.current={mode:'eraser',start:p,orig:null,nodeIdx:-1,shapeId:''}; return; }
     if(tool==='fill'){ for(let i2=project.shapes.length-1;i2>=0;i2--){ const sh=project.shapes[i2]!; if((sh.kind==='rect'||sh.kind==='polygon'||sh.kind==='hatch'||sh.kind==='ellipse'||sh.kind==='circle')&&hitTest(sh,p,18/view.k)){ update(pr=>({...pr,shapes:pr.shapes.map(x=>x.id===sh.id?{...x,fill:fillColor}:x)})); setSelId(sh.id); notify('Filled “'+sh.name+'”.'); return; } } notify('Fill needs a closed shape — click inside a rectangle, polygon or circle.'); return; }
@@ -204,6 +230,8 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
       case 'measure' as any: if(draftPts.length===0) setDraftPts([p]); else { const len=dist(draftPts[0]!,p); notify(`Distance: ${len.toFixed(0)} mm (${(len/1000).toFixed(3)} m · ${(len/25.4/12).toFixed(2)} ft)`); setDraftPts([]); } break;
       case 'ellipse': if(draftPts.length===0) setDraftPts([p]); else { commitShape(makeShape({...base,kind:'ellipse',name:'Ellipse',points:[draftPts[0]!,p]})); setDraftPts([]); } break;
       case 'dimension': if(draftPts.length===0) setDraftPts([p]); else { const len=dist(draftPts[0]!,p); commitShape(makeShape({...base,kind:'dimension',layerId:'dimensions',name:'Dimension',points:[draftPts[0]!,p],text:`${len.toFixed(0)}`,stroke:'#b45309'})); setDraftPts([]); } break;
+      case 'wall': if(draftPts.length===0) setDraftPts([p]); else { const layerId=project.layers.some(l=>l.id==='walls')?'walls':activeLayer; commitShape(makeShape({...base,kind:'polygon',layerId,name:'Wall '+Math.round(dist(draftPts[0]!,p))+' mm long',points:wallPolygonPoints(draftPts[0]!,p,wallT),fill:'url(#hatch-concrete)',strokeWidthMm:0.5})); setDraftPts([]); } break;
+      case 'angledim': { const np=[...draftPts,p]; if(np.length<3){ setDraftPts(np); break; } const deg=angleDegAt(np[0]!,np[1]!,np[2]!); commitShape(makeShape({...base,kind:'angular',layerId:'dimensions',name:'Angle '+deg.toFixed(1)+'°',points:[np[0]!,np[1]!,np[2]!],text:deg.toFixed(1)+'°',stroke:'#b45309'})); setDraftPts([]); } break;
       case 'text': { const s=makeShape({...base,kind:'text',layerId:'text',name:'Text',points:[p,{x:p.x+80,y:p.y}],text:'New text'}); commitShape(s); } break;
       case 'hatch': {
         if(draftPts.length===0){ const tgt=findHatchTarget(project.shapes,p); if(tgt){ const pat=`url(#${hatchPat})`; update(pr=>({...pr,shapes:pr.shapes.map(x=>x.id===tgt.id?{...x,kind:'hatch' as const,fill:pat}:x)})); setSelId(tgt.id); notify(`Hatched “${tgt.name}” with ${hatchPat.replace('hatch-','')} pattern. Click inside another closed shape to hatch it too.`); break; } }
@@ -310,7 +338,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
     if(!typing && e.key==='Enter' && typedDist){ const v=parseFloat(typedDist); setTypedDist(''); if(isFinite(v)&&v>0&&draftPts.length){ const base=draftPts[draftPts.length-1]!; let dx=cursor.x-base.x, dy=cursor.y-base.y; const l=Math.hypot(dx,dy); if(l<1e-6){dx=1;dy=0;}else{dx/=l;dy/=l;} feedPoint({x:base.x+dx*v,y:base.y+dy*v}); notify('Point placed at '+v+' mm (typed distance).'); } return; }
     if(e.key==='Backspace'&&typedDist&&!typing){ setTypedDist(v=>v.slice(0,-1)); return; }
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'&&!typing){ e.preventDefault(); setSelIds(project.shapes.map(x=>x.id)); notify('All shapes selected.'); return; }
-    if((e.key==='Delete'||e.key==='Backspace')&&sel && !typing){ e.preventDefault(); delSel(); } if(e.key==='Enter') onDouble(); if(e.key==='Escape'){ setDraftPts([]); setTypedDist(''); setSelId(null);} };
+    if((e.key==='Delete'||e.key==='Backspace')&&sel && !typing){ e.preventDefault(); delSel(); } if(e.key==='Enter') onDouble(); if(e.key==='Escape'){ setDraftPts([]); setTypedDist(''); setSelId(null); if(blockKind) setBlockKind(null); } };
 
   const importSvg=async(f:File)=>{ const text=await f.text(); const {paths}=parseSvg(text); if(!paths.length) return notify('No supported paths found in that SVG.'); update(p=>({...p,shapes:[...p.shapes,...paths.map((x,i)=>makeShape({kind:'polyline',layerId:'walls',name:`Imported ${i+1}`,points:x.points}))]})); notify(`Imported ${paths.length} path(s) from SVG.`); };
   const importDxf=async(f:File)=>{ try{ const text=await f.text(); if(!text.includes('ENTITIES')) return notify('That does not look like an ASCII DXF (binary DXF is not supported). Save/export as ASCII DXF from your CAD.'); const res=parseDxf(text); if(!res.shapes.length) return notify('No supported entities found in that DXF.'); const capped=res.shapes.slice(0,2000); const unitNote=res.insunits===1? ' Inches converted to mm (×25.4).': res.insunits===4? ' Units mm.':' Units unspecified — assumed mm.'; update(p=>({...p,shapes:[...p.shapes,...capped.map((d,i)=>makeShape({kind:d.kind as any,layerId:'walls',name:`DXF ${d.kind} ${i+1}`,points:d.points,text:d.text,fill:d.kind==='polygon'?'none':'none'}))]})); notify(`Imported ${capped.length} DXF entit${capped.length===1?'y':'ies'} (skipped ${res.skipped}).${unitNote} DXF Y-up was flipped to drawing Y-down.`); }catch(e:any){ notify(`DXF import failed: ${e?.message||e}`); } };
@@ -319,7 +347,9 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   // hatch defs for fill preview
   const hatchUrl = (s:Shape)=> s.fill && s.fill.startsWith('url(#') ? s.fill : (s.kind==='hatch' ? 'url(#hatch-concrete)' : s.fill);
 
-  const previewDraft: Shape|null = draftPts.length>1 ? makeShape({kind: tool==='hatch'?'hatch': tool==='polygon'?'polygon':'polyline', points:[...draftPts,cursor], stroke:'#f59e0b', strokeWidthMm:0.5, layerId:activeLayer}) : null;
+  const previewDraft: Shape|null = tool==='wall'&&draftPts.length===1 ? makeShape({kind:'polygon', points:wallPolygonPoints(draftPts[0]!,cursor,wallT), stroke:'#f59e0b', strokeWidthMm:0.5, layerId:activeLayer, fill:'url(#hatch-concrete)'})
+    : tool==='angledim'&&draftPts.length>=2 ? makeShape({kind:'angular', points:[draftPts[0]!,draftPts[1]!,cursor], stroke:'#f59e0b', strokeWidthMm:0.5, layerId:activeLayer, text:angleDegAt(draftPts[0]!,draftPts[1]!,cursor).toFixed(1)+'°'})
+    : draftPts.length>1 ? makeShape({kind: tool==='hatch'?'hatch': tool==='polygon'?'polygon':'polyline', points:[...draftPts,cursor], stroke:'#f59e0b', strokeWidthMm:0.5, layerId:activeLayer}) : null;
 
   const vbW=1600/view.k, vbH=1000/view.k;
 
@@ -328,9 +358,9 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
       <div className="primary-strip no-print" role="toolbar" aria-label="Primary tools">
         {([
           {id:'select', label:'Select', icon:'↖', tools:['select','node','pan']},
-          {id:'draw', label:'Draw', icon:'╱', tools:['line','polyline','pencil','freehand']},
+          {id:'draw', label:'Draw', icon:'╱', tools:['line','polyline','wall','pencil','freehand']},
           {id:'shapes', label:'Shapes', icon:'▭', tools:['rect','circle','ellipse','polygon','arc']},
-          {id:'annotate', label:'Annotate', icon:'↔', tools:['dimension','text','leader','hatch','measure']},
+          {id:'annotate', label:'Annotate', icon:'↔', tools:['dimension','angledim','text','leader','hatch','measure']},
         ] as const).map(g => {
           const activeTool = (TOOLS.find(t=>t.id===tool && (g.tools as unknown as string[]).includes(t.id)));
           const slotLabel = activeTool ? tr('tool.'+activeTool.id) : g.label;
@@ -349,12 +379,13 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
               <button key={act} className="flyout-item" onClick={()=>{ setOpenGroup(null); if(act==='trim') trimSel(); else if(act==='extend') extendSel(); else if(act==='join') joinSel(); else if(act==='split') splitSel(); else transformSel(act); }}>{lab}</button>))}
           </span>}
         </span>
+        <button className={`icon-btn ${blockKind?'active':''}`} style={{minHeight:52}} onClick={()=>{ setInspectorOpen(true); setTimeout(()=>document.getElementById('block-library')?.scrollIntoView({behavior:'smooth',block:'start'}),60); }} aria-pressed={!!blockKind} title="Block Library — doors, windows, stairs, WC, tree, person">▦ Blocks</button>
         <button className="icon-btn" style={{minHeight:52}} onClick={()=>setMoreOpen(v=>!v)} aria-expanded={moreOpen} title="All tools + canvas settings (layer, weight, scale, snap)">⋯ More</button>
         <span className="spacer"/>
         <button className={`icon-btn ${inspectorOpen?'active':''}`} style={{minHeight:52}} onClick={()=>setInspectorOpen(v=>!v)} aria-pressed={inspectorOpen} title="Properties panel">☰ Properties</button>
       </div>
       {moreOpen && <div className="toolbar draw-toolbar more-sheet no-print" role="toolbar" aria-label="All drawing tools">
-        {TOOLS.filter(t=> mode==='advanced' || ['select','line','rect','circle','ellipse','pencil','eraser','fill','join','text','measure'].includes(t.id) || mode!=='beginner').map((t,ti,arr)=>{ const grp=TOOL_GROUP[t.id]!||''; const prevGrp=ti>0? (TOOL_GROUP[arr[ti-1]!.id]||''):''; return (<>{grp!==prevGrp && <span className="tool-group-label" aria-hidden>{grp}</span>}
+        {TOOLS.filter(t=> mode==='advanced' || ['select','line','rect','circle','ellipse','pencil','eraser','fill','join','text','measure','wall'].includes(t.id) || mode!=='beginner').map((t,ti,arr)=>{ const grp=TOOL_GROUP[t.id]!||''; const prevGrp=ti>0? (TOOL_GROUP[arr[ti-1]!.id]||''):''; return (<>{grp!==prevGrp && <span className="tool-group-label" aria-hidden>{grp}</span>}
           <span key={t.id} style={{display:'inline-flex',gap:2}}><button className={`icon-btn ${tool===t.id?'active':''}`} title={`${t.label} — ${t.hint}`} aria-pressed={tool===t.id} onClick={()=>{ setTool(t.id); setDraftPts([]); try{ navigator.vibrate?.(8); }catch{} }}>{t.icon} {tr('tool.'+t.id)}</button><button className="icon-btn" style={{padding:'7px 8px'}} aria-label={`Favourite ${t.label}`} aria-pressed={favTools.includes(t.id)} title={favTools.includes(t.id)?'Remove from favourites':'Add to favourites ★'} onClick={()=>toggleFav(t.id)}>{favTools.includes(t.id)?'★':'☆'}</button></span></>); })}
         <span className="spacer"/>
         <label style={{margin:0}}>Layer
@@ -389,10 +420,16 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
         <label style={{margin:0}}>Opacity<input type="range" min={0.1} max={1} step={0.05} value={sel.opacity??1} onChange={e=>mutateSel(x=>({...x,opacity:+e.target.value}))} style={{width:110,marginLeft:6}}/></label>
         {sel.kind==='text' && <><label style={{margin:0}}>Size<select value={sel.fontSizeMm||3.5} onChange={e=>mutateSel(x=>({...x,fontSizeMm:+e.target.value}))} style={{width:84,marginLeft:6}}>{[2,2.5,3,3.5,5,7,10].map(v=><option key={v} value={v}>{v} mm</option>)}</select></label><label style={{margin:0}}>Align<select value={sel.textAlign||'left'} onChange={e=>mutateSel(x=>({...x,textAlign:e.target.value as any}))} style={{width:96,marginLeft:6}}><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select></label></>}
       </div>}
-      <p className="muted" role="status">{TOOLS.find(t=>t.id===tool)?.hint} {snapKind?`· Snapped: ${snapKind}`:''} · Cursor {cursor.x.toFixed(0)}, {cursor.y.toFixed(0)} mm · Scroll to zoom, right-drag / Pan tool to move.</p>
+      <p className="muted" role="status">{blockKind? `Placing ${BLOCK_DEFS.find(b=>b.kind===blockKind)?.label} — tap to insert, Esc to cancel.` : TOOLS.find(t=>t.id===tool)?.hint} {snapKind?`· Snapped: ${snapKind}`:''} · Cursor {cursor.x.toFixed(0)}, {cursor.y.toFixed(0)} mm · Scroll to zoom, right-drag / Pan tool to move.</p>
 
+ {(tool==='wall'||tool==='angledim'||blockKind) && <div className="toolbar no-print" style={{marginBottom:10,padding:'8px 12px'}} role="region" aria-label="Active placement options">
+        {tool==='wall' && <><span className="muted small" style={{fontWeight:700}}>🧱 Wall thickness</span><label style={{margin:0}}>Thickness<select aria-label="Wall thickness in millimetres" value={wallT} onChange={e=>setWallT(+e.target.value)} style={{width:110,marginLeft:6}}>{[100,115,200,230,300].map(t2=><option key={t2} value={t2}>{t2} mm{t2===200?' (external)':t2===100?' (internal)':''}</option>)}</select></label><span className="muted small">Tap start → tap end. Walls land on the Walls layer as a filled polygon — erase a segment with the Eraser to punch an opening, then insert a door/window block there.</span></>}
+        {tool==='angledim' && <span className="muted small" style={{fontWeight:700}}>∠ Angle: step {(draftPts.length+1)}/3 — {draftPts.length===0?'tap the vertex':draftPts.length===1?'tap a point on edge 1':'tap a point on edge 2'}</span>}
+        {blockKind && <><span className="muted small" style={{fontWeight:700}}>Placing: {BLOCK_DEFS.find(b=>b.kind===blockKind)?.label} — tap the canvas to insert (snaps to grid/endpoints)</span><button className="btn small danger" onClick={()=>setBlockKind(null)}>Cancel (Esc)</button></>}
+      </div>}
 {mode==='beginner' && <div className="card" style={{marginBottom:12}} role="status"><div className="row wrap" aria-label="Quick tools for beginners">
-        {([['pencil','✏️ Pencil'],['eraser','⌫ Eraser'],['line','╱ Line'],['rect','▭ Rectangle'],['circle','○ Circle'],['ellipse','⬯ Ellipse'],['text','T Text'],['measure','📏 Measure']] as [Tool,string][]).map(([tid,lab])=><button key={tid} className={`icon-btn ${tool===tid?'active':''}`} style={{minHeight:56,fontSize:15}} onClick={()=>setTool(tid)}>{lab}</button>)}
+        {([['pencil','✏️ Pencil'],['eraser','⌫ Eraser'],['line','╱ Line'],['rect','▭ Rectangle'],['circle','○ Circle'],['ellipse','⬯ Ellipse'],['wall','🧱 Wall'],['text','T Text'],['measure','📏 Measure']] as [Tool,string][]).map(([tid,lab])=><button key={tid} className={`icon-btn ${tool===tid?'active':''}`} style={{minHeight:56,fontSize:15}} onClick={()=>setTool(tid)}>{lab}</button>)}
+        <button className="icon-btn" style={{minHeight:56,fontSize:15}} onClick={()=>{ setInspectorOpen(true); setTimeout(()=>document.getElementById('block-library')?.scrollIntoView({behavior:'smooth',block:'start'}),60); }}>▦ Blocks</button>
         <button className="btn secondary" style={{minHeight:56}} onClick={onUndo}>↩ Undo</button>
         <button className="btn secondary" style={{minHeight:56}} onClick={onOpenTrace}>📷 Trace a photo</button>
       </div>
@@ -432,7 +469,8 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
 {tool==='select' && selIds.length>0 && (()=>{ const selSh=project.shapes.filter(x=>selIds.includes(x.id)); if(!selSh.length) return null; const bb=bbox(selSh.flatMap(x=>x.points)); const cx=(bb.x1+bb.x2)/2, cy=(bb.y1+bb.y2)/2; const hs:Vec[]=[{x:bb.x1,y:bb.y1},{x:cx,y:bb.y1},{x:bb.x2,y:bb.y1},{x:bb.x2,y:cy},{x:bb.x2,y:bb.y2},{x:cx,y:bb.y2},{x:bb.x1,y:bb.y2},{x:bb.x1,y:cy}]; const rot={x:cx,y:bb.y1-46/view.k-14};
         return <g pointerEvents="none"><rect x={bb.x1} y={bb.y1} width={Math.max(10,bb.x2-bb.x1)} height={Math.max(10,bb.y2-bb.y1)} fill="none" stroke="#B4552D" strokeWidth={1.6/view.k}/><line x1={cx} y1={bb.y1} x2={rot.x} y2={rot.y} stroke="#B4552D" strokeWidth={1.6/view.k}/><circle cx={rot.x} cy={rot.y} r={11/view.k+4} fill="#fff" stroke="#B4552D" strokeWidth={2/view.k}/><text x={rot.x} y={rot.y+5/view.k+2} textAnchor="middle" fontSize={13/view.k+3} fill="#B4552D" fontWeight="700">↻</text>{hs.map((h,i)=><rect key={i} x={h.x-(8/view.k+2)} y={h.y-(8/view.k+2)} width={(8/view.k+2)*2} height={(8/view.k+2)*2} fill="#fff" stroke="#B4552D" strokeWidth={1.8/view.k}/>)}</g>; })()}
             {previewDraft && <g dangerouslySetInnerHTML={{__html: shapeToSvg(previewDraft)}}/>}
-            {draftPts.length>0 && (tool==='line'||tool==='polyline'||tool==='rect'||tool==='dimension'||tool==='measure'||tool==='circle'||tool==='polygon'||tool==='ellipse') && (()=>{ const a=draftPts[draftPts.length-1]!; const d=dist(a,cursor); const ang=((Math.atan2(-(cursor.y-a.y),cursor.x-a.x)*180/Math.PI)+360)%360; const label=`${d.toFixed(0)} mm · ${ang.toFixed(0)}° · ${(d/scaleDen).toFixed(1)} on paper`; const fs2=Math.max(28,60/view.k*0.6); return <g pointerEvents="none"><rect x={cursor.x+18/view.k} y={cursor.y-44/view.k} width={label.length*fs2*0.62} height={fs2*1.7} rx={8/view.k} fill="#111827" opacity="0.92"/><text className="dyn-label" x={cursor.x+28/view.k} y={cursor.y-44/view.k+fs2*1.25} fontSize={fs2} fill="#ffffff" fontFamily="Inter,system-ui,sans-serif">{typedDist? typedDist+' mm ⏎' : label}</text></g>; })()}
+            {blockKind && <g pointerEvents="none" opacity="0.9" aria-hidden>{blockShapes(blockKind,cursor).map((bs,bi)=><g key={bi} dangerouslySetInnerHTML={{__html: shapeToSvg(makeShape({kind:bs.kind as Shape['kind'],points:bs.points,text:bs.text,fontSizeMm: bs.kind==='text'?180:undefined,stroke:'#D94E1F',strokeWidthMm:bs.strokeWidthMm,fill:'none',dash:'8 4'}))}}/>)}</g>}
+            {draftPts.length>0 && (tool==='line'||tool==='polyline'||tool==='rect'||tool==='dimension'||tool==='measure'||tool==='circle'||tool==='polygon'||tool==='ellipse'||tool==='wall') && (()=>{ const a=draftPts[draftPts.length-1]!; const d=dist(a,cursor); const ang=((Math.atan2(-(cursor.y-a.y),cursor.x-a.x)*180/Math.PI)+360)%360; const label=`${d.toFixed(0)} mm · ${ang.toFixed(0)}° · ${(d/scaleDen).toFixed(1)} on paper`; const fs2=Math.max(28,60/view.k*0.6); return <g pointerEvents="none"><rect x={cursor.x+18/view.k} y={cursor.y-44/view.k} width={label.length*fs2*0.62} height={fs2*1.7} rx={8/view.k} fill="#111827" opacity="0.92"/><text className="dyn-label" x={cursor.x+28/view.k} y={cursor.y-44/view.k+fs2*1.25} fontSize={fs2} fill="#ffffff" fontFamily="Inter,system-ui,sans-serif">{typedDist? typedDist+' mm ⏎' : label}</text></g>; })()}
             {draftPts.length===1 && <circle cx={draftPts[0]!.x} cy={draftPts[0]!.y} r={5/view.k+2} fill="#f59e0b"/>}
             {marquee && <rect x={Math.min(marquee.x1,marquee.x2)} y={Math.min(marquee.y1,marquee.y2)} width={Math.abs(marquee.x2-marquee.x1)} height={Math.abs(marquee.y2-marquee.y1)} fill="rgba(180,85,45,0.10)" stroke="#B4552D" strokeWidth={2/view.k} strokeDasharray={`${10/view.k} ${6/view.k}`}/>}
             {snapKind && <circle cx={cursor.x} cy={cursor.y} r={16/view.k+5} fill="none" stroke="#dc2626" strokeWidth={2/view.k}/>}
@@ -453,7 +491,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
             <div className="mono" style={{display:'flex',justifyContent:'space-between',fontSize:10,marginTop:3}}><span>0</span><span>{seg>=1000? (seg/1000)+' m' : seg+' mm'}</span><span>{seg>=1000? (2*seg/1000)+' m' : (2*seg)+' mm'}</span></div>
           </div>; })()}
           <div className="statusbar" style={{position:'absolute',left:0,right:0,bottom:0}} role="status" aria-label="Drawing status">
-            <span style={{color:'#B4552D',fontWeight:700}}>{cadPrompt(tool,draftPts.length,typedDist,!!joinFirst)}</span>
+            <span style={{color:'#B4552D',fontWeight:700}}>{cadPrompt(tool,draftPts.length,typedDist,!!joinFirst,blockKind)}</span>
             <span>Cursor <strong>{cursor.x.toFixed(0)}, {cursor.y.toFixed(0)} mm</strong></span>
             <span>Real <strong>{draftPts.length? dist(draftPts[draftPts.length-1]!,cursor).toFixed(0):'0'} mm</strong> · Paper @ {project.scale} <strong>{draftPts.length? (dist(draftPts[draftPts.length-1]!,cursor)/scaleDen).toFixed(1):'0'} mm</strong></span>
             {snapKind && <span>Snap: <strong>{snapKind}</strong></span>}
@@ -479,6 +517,21 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
 
         {inspectorOpen && <div className="vec-inspector" style={{display:'flex',flexDirection:'column',gap:12}}>
           <div className="row"><strong className="small">Properties</strong><span className="spacer"/><button className="icon-btn small" onClick={()=>setInspectorOpen(false)} aria-label="Close properties">✕</button></div>
+          <div className="panel" id="block-library" aria-label="Block Library">
+            <h4>▦ Block Library</h4>
+            <p className="muted small">Tap a block, then tap the canvas to insert it — grouped, on its proper layer (doors/windows/furniture), snapped to grid &amp; endpoints. Tap again to place more; Esc stops. Drag to move, handles to resize/rotate.</p>
+            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:6}}>
+              {BLOCK_DEFS.map(bd=>(
+                <button key={bd.kind} className={`btn small ${blockKind===bd.kind?'':'secondary'}`} style={{minHeight:56,display:'flex',flexDirection:'column',alignItems:'center',gap:2,padding:'8px 4px'}} aria-pressed={blockKind===bd.kind} title={`${bd.label} — ${bd.hint}`} onClick={()=>{ setBlockKind(blockKind===bd.kind? null: bd.kind); try{navigator.vibrate?.(8);}catch{} }}>
+                  <span aria-hidden style={{fontSize:18}}>{bd.icon}</span><span>{bd.label}</span><span className="muted small" style={{fontSize:10}}>{bd.hint}</span>
+                </button>))}
+            </div>
+            <div className="row wrap" style={{marginTop:8}}>
+              <button className={`btn small ${tool==='wall'?'':'secondary'}`} onClick={()=>setTool('wall')}>🧱 Wall tool</button>
+              <button className={`btn small ${tool==='angledim'?'':'secondary'}`} onClick={()=>setTool('angledim')}>∠ Angle dimension</button>
+              {blockKind && <button className="btn small danger" onClick={()=>setBlockKind(null)}>Stop placing</button>}
+            </div>
+          </div>
           <details className="panel" open={!sel}>
             <summary style={{cursor:'pointer',fontWeight:700}}>{tr('draw.snapping')} <span className="muted small">(canvas settings)</span></summary>
             {(['endpoint','midpoint','center','intersection','perpendicular','tangent'] as const).map(k=>(
@@ -502,7 +555,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
         {tool==='hatch' && <select aria-label="Hatch pattern for flood pick" value={hatchPat} onChange={e=>setHatchPat(e.target.value)} style={{width:150}} title="Click inside a closed shape to flood-fill it with this pattern">
           {['hatch-brick','hatch-concrete','hatch-earth','hatch-timber','hatch-glass','hatch-stone','hatch-insulation'].map(hp=><option key={hp} value={hp}>{hp.replace('hatch-','')}</option>)}</select>}</div>
             </div>
-            {(sel.kind==='text'||sel.kind==='dimension'||sel.kind==='leader') && <div style={{marginTop:8}}><label>{sel.kind==='dimension'?'Dimension label':'Text (multi-line supported)'}</label>{sel.kind==='text'? <textarea id="draw-text-edit" rows={3} value={sel.text||''} onChange={e=>mutateSel(x=>({...x,text:e.target.value}))}/> : <input value={sel.text||''} onChange={e=>mutateSel(x=>({...x,text:e.target.value}))}/>}</div>}
+            {(sel.kind==='text'||sel.kind==='dimension'||sel.kind==='leader'||sel.kind==='angular') && <div style={{marginTop:8}}><label>{sel.kind==='dimension'?'Dimension label':sel.kind==='angular'?'Angle label':'Text (multi-line supported)'}</label>{sel.kind==='text'? <textarea id="draw-text-edit" rows={3} value={sel.text||''} onChange={e=>mutateSel(x=>({...x,text:e.target.value}))}/> : <input value={sel.text||''} onChange={e=>mutateSel(x=>({...x,text:e.target.value}))}/>}</div>}
             {sel.kind==='text' && <div className="grid3" style={{gap:8,marginTop:8}}><div><label>Line spacing mm</label><input type="number" value={sel.lineHeightMm??''} placeholder="auto" onChange={e=>mutateSel(x=>({...x,lineHeightMm:e.target.value?+e.target.value:undefined}))}/></div><div><label>Box width mm (wrap)</label><input type="number" value={sel.textBoxWmm??''} placeholder="no wrap" onChange={e=>mutateSel(x=>({...x,textBoxWmm:e.target.value?+e.target.value:undefined}))}/></div><div><label>Align</label><select value={sel.textAlign||'left'} onChange={e=>mutateSel(x=>({...x,textAlign:e.target.value as any}))}><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select></div></div>}
             {sel.kind==='text' && <div style={{marginTop:8}}><label>Font size (mm)</label><input type="number" value={sel.fontSizeMm||3.5} onChange={e=>mutateSel(s=>({...s,fontSizeMm:+e.target.value}))}/></div>}
             <div style={{marginTop:8}}><label>True height for Elevation (mm, optional)</label><input type="number" placeholder="e.g. window 1200, wall 3000" value={sel.heightMm??''} onChange={e=>mutateSel(s=>({...s,heightMm: e.target.value? +e.target.value: undefined}))}/><span className="muted small">Used in Orthographic Lab → Elevation. Blank = assumed from layer.</span></div>

@@ -47,6 +47,16 @@ export function shapeToSvg(s:Shape, mmToPx=1): string {
       }
       return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${s.stroke}" stroke-width="${sw}"/>${ends}<text x="${mid.x}" y="${mid.y-2}" font-size="${s.fontSizeMm||3}" text-anchor="middle" fill="${s.stroke}" font-family="Inter,system-ui,sans-serif">${escapeXml(label)}</text>`;
     }
+    case 'angular': {
+      const v=pts[0]!, a=pts[1]!, b=pts[2]!; if(!a||!b) return '';
+      const r=Math.min(Math.hypot(a.x-v.x,a.y-v.y), Math.hypot(b.x-v.x,b.y-v.y))*0.55 || 100;
+      const a1=Math.atan2(a.y-v.y,a.x-v.x), a2=Math.atan2(b.y-v.y,b.x-v.x);
+      let d=a2-a1; while(d>Math.PI) d-=Math.PI*2; while(d<-Math.PI) d+=Math.PI*2;
+      const arcPts=[]; for(let i=0;i<=10;i++){ const t=a1+d*(i/10); arcPts.push(`${(v.x+r*Math.cos(t)).toFixed(1)},${(v.y+r*Math.sin(t)).toFixed(1)}`); }
+      const deg=Math.abs(d*180/Math.PI); const mid=a1+d/2;
+      const tl=(v.x+r*1.45*Math.cos(mid)).toFixed(1), tt2=(v.y+r*1.45*Math.sin(mid)).toFixed(1);
+      return `<polyline points="${arcPts.join(' ')}" fill="none" stroke="${s.stroke}" stroke-width="${sw}"/><line x1="${v.x}" y1="${v.y}" x2="${a.x}" y2="${a.y}" stroke="${s.stroke}" stroke-width="${sw}" stroke-dasharray="${s.dash}"/><line x1="${v.x}" y1="${v.y}" x2="${b.x}" y2="${b.y}" stroke="${s.stroke}" stroke-width="${sw}" stroke-dasharray="${s.dash}"/><text x="${tl}" y="${tt2}" font-size="${s.fontSizeMm||3.5}" text-anchor="middle" fill="${s.stroke}" font-family="ui-monospace,monospace">${escapeXml(s.text||deg.toFixed(0)+'°')}</text>`;
+    }
     case 'leader': {
       return `<polyline points="${pts.map(p=>`${p.x},${p.y}`).join(' ')}" ${common}/><text x="${pts[pts.length-1]!.x+2}" y="${pts[pts.length-1]!.y}" font-size="${s.fontSizeMm||3}" fill="${s.stroke}">${escapeXml(s.text||'')}</text>`;
     }

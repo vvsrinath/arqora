@@ -262,3 +262,21 @@ export function shapesInMarquee<T extends { points: Vec[] }>(shapes: T[], m: { x
   const rx1 = Math.min(m.x1, m.x2), rx2 = Math.max(m.x1, m.x2), ry1 = Math.min(m.y1, m.y2), ry2 = Math.max(m.y1, m.y2);
   return shapes.filter(s => { if (!s.points.length) return false; const b = bbox(s.points); return !(b.x2 < rx1 || b.x1 > rx2 || b.y2 < ry1 || b.y1 > ry2); });
 }
+
+/** Wall polygon corners for a double-line wall from a to b with thickness t (mm). */
+export function wallPolygonPoints(a: Vec, b: Vec, t: number): Vec[] {
+  let dx = b.x - a.x, dy = b.y - a.y;
+  const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
+  const nx = -dy * t / 2, ny = dx * t / 2;
+  return [
+    { x: a.x + nx, y: a.y + ny }, { x: b.x + nx, y: b.y + ny },
+    { x: b.x - nx, y: b.y - ny }, { x: a.x - nx, y: a.y - ny },
+  ];
+}
+/** Angle in degrees at vertex between points p1-vertex and p2-vertex (0..180). */
+export function angleDegAt(v: Vec, p1: Vec, p2: Vec): number {
+  const a1 = Math.atan2(p1.y - v.y, p1.x - v.x), a2 = Math.atan2(p2.y - v.y, p2.x - v.x);
+  let d = Math.abs(a2 - a1) * 180 / Math.PI;
+  if (d > 180) d = 360 - d;
+  return d;
+}
