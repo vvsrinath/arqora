@@ -241,3 +241,12 @@
 - Preflight in plain English with 1-click fixes: Add my name (Campus), Add north arrow, Thicken thin lines.
 - Live QA sweep: zero new console errors across Draw (More/Properties), Ortho construction steps, Sheets audit insert, Utilities audit toggles, Jury presentation.
 - Tests: 90 pass.
+
+## 3.4.0 — Progressive disclosure, thumb-zone mobile, CAD prompts, loupe & haptics
+- Draw decluttered: primary strip (Select/Line/Rectangle/Pencil/More/Properties) with grouped flyout slots (Select, Draw, Shapes, Annotate, Modify) showing labels + shortcut keys; full tool/settings drawer behind More; inspector (Snap/Properties/Layers/Outliner/SVG-DXF) hidden until toggled or a selection auto-opens it; Snap/Outliner/SVG panels are collapsible <details> (Snap open only with nothing selected).
+- Touch: 2-finger rule (pinch entry cancels in-progress drafts; freehand/pencil commits need ≥40ms + movement), loupe follows endpoint drafting too, snap-lock haptic (vibrate 10ms) on lock changes, double-click empty canvas = Fit (no longer hijacks shape double-clicks).
+- Direct manipulation: double-click a text shape to edit (inspector opens, textarea focused); numbers remain fine-tuning inside the inspector.
+- Hierarchy: warm-paper canvas, white floating toolbars with soft shadow, one solid primary action per screen (Export ▾ / Export PDF / Generate / Open Studio), all other buttons ghost.
+- Sheets rebuilt: page-chip tabs, gray desk with paper shadow, correct % margin guides + centre lines, reserved title-block strip (no more overlap), single sticky inspector (Preflight with plain-English 1-click fixes → Placed Images → Sheet Settings → Templates & Audit), audit block anchored to drawing bbox.
+- Header: persistent breadcrumb [Project] › [Studio] + Saved ✓ chip; mobile bottom dock uses 1-word studio tabs.
+- Tests: 102 pass (incl. WASM parity + render).

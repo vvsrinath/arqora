@@ -347,3 +347,5 @@ button,.icon-btn{ min-height:44px; min-width:44px; }
   .primary-strip{ position:fixed; left:8px; right:8px; bottom:calc(76px + env(safe-area-inset-bottom)); z-index:85; margin-bottom:0; }
   .primary-strip .icon-btn{ flex:1; }
 }
+.sheets-inspector{ position:sticky; top:12px; }
+@media (max-width:900px){ .sheets-inspector{ position:static; } }
