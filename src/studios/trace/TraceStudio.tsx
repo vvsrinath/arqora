@@ -43,11 +43,12 @@ export default function TraceStudio({project, update, notify}:Props){
   const [mode,setMode]=useState<'centerline'|'filled'>('centerline');
   const [cleanedUrl,setCleanedUrl]=useState<string|null>(null);
   const [binary,setBinary]=useState<{data:Uint8ClampedArray;w:number;h:number}|null>(null);
+  const binaryRef=useRef<{data:Uint8ClampedArray;w:number;h:number}|null>(null);
   const [busy,setBusy]=useState(0);
   const [sheet,setSheet]=useState('A3'); const [calA,setCalA]=useState<Vec|null>(null); const [calB,setCalB]=useState<Vec|null>(null); const [calMm,setCalMm]=useState(1000);
   const [overlay,setOverlay]=useState(0.6); const [quality,setQuality]=useState<PhotoQuality|null>(null); const [compare,setCompare]=useState<'overlay'|'split'|'original'|'vector'>('overlay');
   const [generatedIds,setGeneratedIds]=useState<string[]>([]);
-  const [stitchAxis,setStitchAxis]=useState<'h'|'v'>('h'); const [cornersTouched,setCornersTouched]=useState(false); const [scanMode,setScanMode]=useState<'bw'|'gray'|'photo'>('bw'); const [scanUrl,setScanUrl]=useState<string|null>(null); const [cornerLoupe,setCornerLoupe]=useState<{cx:number;cy:number;fx:number;fy:number}|null>(null); const stitchRef=useRef<HTMLInputElement>(null);
+  const [stitchAxis,setStitchAxis]=useState<'h'|'v'>('h'); const [cornersTouched,setCornersTouched]=useState(false); const [scanMode,setScanMode]=useState<'bw'|'gray'|'photo'>('bw'); const [scanUrl,setScanUrl]=useState<string|null>(null); const [warpedUrl,setWarpedUrl]=useState<string|null>(null); const [ba2,setBa2]=useState(55); const [cornerLoupe,setCornerLoupe]=useState<{cx:number;cy:number;fx:number;fy:number}|null>(null); const stitchRef=useRef<HTMLInputElement>(null);
   const [pdfPages,setPdfPages]=useState(0); const [pdfPage,setPdfPage]=useState(1); const pdfBufRef=useRef<ArrayBuffer|null>(null); const activeWorkerRef=useRef<Worker|null>(null); const cancelledRef=useRef(false);
   const canvasRef=useRef<HTMLCanvasElement>(null); const wrapRef=useRef<HTMLDivElement>(null); const fileRef=useRef<HTMLInputElement>(null); const camRef=useRef<HTMLInputElement>(null);
 
@@ -83,16 +84,17 @@ export default function TraceStudio({project, update, notify}:Props){
     try{ const perf=getPerfSettings(); const small=await downscaleImageFile(f, perf.maxImageDim); const im=await loadImg(small); setImg(im); setImgName(f.name); setQuality(analyzeImage(im)); setCorners([{x:20,y:20},{x:im.width-20,y:20},{x:im.width-20,y:im.height-20},{x:20,y:im.height-20}]); setCornersTouched(false); setScanUrl(null); const autoOk=applyAutoCorners(im); setBinary(null); setCleanedUrl(null); setGeneratedIds([]); notify(autoOk? `Loaded “${f.name}” — paper corners found automatically (drag to fine-tune).` : `Loaded “${f.name}” — made smaller (${im.width}×${im.height}px) so it runs smoothly${perf.light?' on this phone':''}. Drag the 4 corners to your sheet edges.`); }catch{ notify('Could not load that image. Try JPG/PNG/WebP.'); }
   };
 
-  const warpCanvas=(): {canvas:HTMLCanvasElement; w:number; h:number} | null =>{
-    if(!img||!corners) return null;
+  const warpCanvas=(cornersOverride?:Vec[]): {canvas:HTMLCanvasElement; w:number; h:number} | null =>{
+    const cs = cornersOverride || corners;
+    if(!img||!cs) return null;
     const [sw,sh]=SHEETS[sheet]!; const scale=2; // px per mm in target (preview res)
     const tw=sw*scale, th=sh*scale;
-    const hM=homography([{x:0,y:0},{x:tw,y:0},{x:tw,y:th},{x:0,y:th}], corners); // destination(swatch) -> source image? We need dst->src mapping for sampling
+    const hM=homography([{x:0,y:0},{x:tw,y:0},{x:tw,y:th},{x:0,y:th}], cs); // destination(swatch) -> source image? We need dst->src mapping for sampling
     if(!hM) return null;
     const c=document.createElement('canvas'); c.width=tw; c.height=th; const ctx=c.getContext('2d')!;
     // sample source via temp canvas drawImage with inverse? Use homography from source corners to dest then draw triangles is complex.
     // Simpler: build inverse mapping dest->source using homography(corners -> dest) then invert numerically by swapping: recompute with src=corners dst=rect, then invert matrix.
-    const H=homography(corners,[{x:0,y:0},{x:tw,y:0},{x:tw,y:th},{x:0,y:th}]);
+    const H=homography(cs,[{x:0,y:0},{x:tw,y:0},{x:tw,y:th},{x:0,y:th}]);
     if(!H) return null;
     const inv=invert3(H); if(!inv) return null;
     const srcC=document.createElement('canvas'); srcC.width=img.width; srcC.height=img.height; srcC.getContext('2d')!.drawImage(img,0,0);
@@ -172,9 +174,18 @@ export default function TraceStudio({project, update, notify}:Props){
       notify('Photos stitched into one sheet image. Now drag the 4 corners, Clean, and trace — you get editable vectors, not a blurry JPEG.');
     }catch(e:any){ notify(`Stitching failed: ${e?.message||e}. Try retaking with more overlap.`); }
   };
-  const runClean=()=>{
+  const autoScan=async()=>{
+    if(!img){ camRef.current?.click(); return; }
+    let cornersOv: Vec[] | undefined;
+    if(!cornersTouched){ try{ const found=autoPaperCorners(img); if(found){ cornersOv=found; setCorners(found); setCornersTouched(true); } }catch{} }
+    notify('Auto Scan: cleaning + tracing…');
+    const okClean=await runClean(cornersOv);
+    if(!okClean) return;
+    runTrace(binaryRef.current||undefined);
+  };
+  const runClean=(cornersOverride?:Vec[])=>new Promise<boolean>((resolve)=>{
     cancelledRef.current=false;
-    const warped=warpCanvas(); if(!warped) return notify('Load an image first.');
+    const warped=warpCanvas(cornersOverride); if(!warped){ notify('Load an image first.'); resolve(false); return; }
     setBusy(30);
     setTimeout(async()=>{
       const {canvas:c,w,h}=warped; const ctx=c.getContext('2d')!; const data=ctx.getImageData(0,0,w,h);
@@ -190,7 +201,7 @@ export default function TraceStudio({project, update, notify}:Props){
         else { bin=new Uint8ClampedArray(w*h); for(let i=0;i<w*h;i++) bin[i]=enhanced[i]!<threshold?0:255; }
         bin=(await denoiseWasm(bin,w,h,5)) || denoise(bin,w,h,5);
       }
-      setBinary({data:new Uint8ClampedArray(bin),w,h});
+      const binState={data:new Uint8ClampedArray(bin),w,h}; binaryRef.current=binState; setBinary(binState); setWarpedUrl(warped.canvas.toDataURL('image/png'));
       // Scan modes (CamScanner-style): grayscale document or colour photo from the same warp+enhance pass
       try{
         const srcCanvas=warped.canvas; const sctx=srcCanvas.getContext('2d')!;
@@ -201,16 +212,17 @@ export default function TraceStudio({project, update, notify}:Props){
       const out=document.createElement('canvas'); out.width=w; out.height=h; const octx=out.getContext('2d')!; const idata=octx.createImageData(w,h);
       for(let i=0;i<w*h;i++){ const v=bin[i]!; idata.data[i*4]=v; idata.data[i*4+1]=v; idata.data[i*4+2]=v; idata.data[i*4+3]=255; }
       octx.putImageData(idata,0,0); setCleanedUrl(out.toDataURL('image/png'));
-      setBusy(0); notify('Image cleaned. Faint pencil lines: try Sauvola first, lower Manual threshold if lines vanish.');
+      setBusy(0); notify('Image cleaned. Faint pencil lines: try Sauvola first, lower Manual threshold if lines vanish.'); resolve(true);
     },30);
-  };
+  });
 
-  const runTrace=()=>{
+  const runTrace=(binOverride?:{data:Uint8ClampedArray;w:number;h:number})=>new Promise<boolean>((resolve)=>{
     cancelledRef.current=false;
-    if(!binary) return notify('Clean the image first (Step 3).');
+    const binaryState = binOverride || binaryRef.current || binary;
+    if(!binaryState){ notify('Clean the image first (Step 3).'); resolve(false); return; }
     setBusy(60);
     setTimeout(async()=>{
-      const {data:bin,w,h}=binary; const [sw,sh]=SHEETS[sheet]!;
+      const {data:bin,w,h}=binaryState; const [sw,sh]=SHEETS[sheet]!;
       const pxPerMmX=w/sw, pxPerMmY=h/sh;
       const toMm=(p:Vec):Vec=>({x:p.x/pxPerMmX, y:p.y/pxPerMmY});
       let newShapes:any[]=[];
@@ -226,7 +238,7 @@ export default function TraceStudio({project, update, notify}:Props){
             worker.postMessage({ bin: copy, w, h, sw, sh, eps: 1.2 * Math.max(1, sw / 297) }, [copy]);
           });
         } catch { lines = null; }
-        if (cancelledRef.current) { setBusy(0); notify('Cancelled — no vectors were added.'); return; }
+        if (cancelledRef.current) { setBusy(0); notify('Cancelled — no vectors were added.'); resolve(false); return; }
         if (!lines) {
           const skel = (await thinWasm(bin, w, h)) || thin(bin, w, h);
           lines = skeletonToPolylines(skel, w, h, toMm, 1.2 * Math.max(1, sw / 297));
@@ -238,7 +250,7 @@ export default function TraceStudio({project, update, notify}:Props){
         if(!contours) contours=marchingContours(bin,w,h);
         newShapes=contours.filter(c=>c.length>=4).map((c,i)=>{ const pts=c.map(([x,y])=>toMm({x,y})); return makeShape({kind:'polygon',layerId:'walls',name:`Poché ${i+1}`,points:pts,fill:'#111827',fillOpacity:0.9,stroke:'#111827',strokeWidthMm:0.25}); });
       }
-      if(!newShapes.length){ setBusy(0); return notify('No shapes found. Adjust cleaning (threshold / method) or check the photo is in focus.'); }
+      if(!newShapes.length){ setBusy(0); notify('No shapes found. Adjust cleaning (threshold / method) or check the photo is in focus.'); resolve(false); return; }
       // cap for performance
       const cap=getPerfSettings().traceMaxShapes; const capped=newShapes.slice(0,cap);
       // Rust/WASM simplification pass when available (fallback: TS douglasPeucker already applied upstream)
@@ -246,8 +258,9 @@ export default function TraceStudio({project, update, notify}:Props){
       update(p=>({...p,shapes:[...p.shapes,...capped]}));
       setGeneratedIds(capped.map(s=>s.id));
       setBusy(0); notify(`Traced ${capped.length} ${mode==='centerline'?'centreline':'filled'} shape(s)${newShapes.length>600?' (showing first 600 — increase simplify or clean more)':''}. Edit them in Draw, or delete the trace batch below.`);
+      resolve(true);
     },30);
-  };
+  });
 
   const deleteTrace=()=>{ update(p=>({...p,shapes:p.shapes.filter(s=>!generatedIds.includes(s.id))})); setGeneratedIds([]); notify('Trace shapes removed.'); };
 
@@ -263,7 +276,7 @@ export default function TraceStudio({project, update, notify}:Props){
       <div className="card" style={{marginBottom:14}}>
         <h2 style={{marginTop:0}}>{tr('trace.title')}</h2>
         <p className="muted">Original photo is never overwritten. Step 1: import. Step 2: drag corners to sheet edges (auto-guess: full photo). Step 3: clean. Step 4: vectorise. Step 5: calibrate scale. Step 6: compare &amp; export from Draw.</p>
-        {(()=>{ const stage = !img?0 : !cornersTouched?1 : !binary?2 : !generatedIds.length?3 : !project.calibration?4:5; const names=['Photograph','Correct','Clean','Trace','Calibrate','Verify']; return <div className="row wrap" style={{marginTop:6}} aria-label="Trace progress">{names.map((n,i)=><span key={n} className={`chip ${i===stage?'ok':i<stage?'':'warn'}`} style={i===stage?{background:'#1C1B17',color:'#fff'}:undefined}>{i+1} {n}</span>)}</div>; })()}
+        {(()=>{ const stage = !img?0 : !cornersTouched?1 : !binary?2 : !generatedIds.length?3 : !project.calibration?4:5; const names=['Photograph','Correct','Clean','Trace','Calibrate','Verify']; return <div className="row wrap" style={{marginTop:6}} aria-label="Trace progress">{names.map((n,i)=><button key={n} type="button" className={`chip ${i===stage?'ok':i<stage?'':'warn'}`} style={i===stage?{background:'#1C1B17',color:'#fff',borderColor:'#1C1B17'}:undefined} onClick={()=>document.getElementById('trace-step-'+i)?.scrollIntoView({behavior:'smooth',block:'start'})}>{i+1} {n}</button>)}</div>; })()}
         <div className="row wrap">
           <input ref={fileRef} type="file" accept="image/*,.pdf,application/pdf" hidden onChange={e=>{const f=e.target.files?.[0]; if(f) loadFile(f); e.target.value='';}}/>
           <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={e=>{const f=e.target.files?.[0]; if(f) loadFile(f); e.target.value='';}}/>
@@ -286,7 +299,7 @@ export default function TraceStudio({project, update, notify}:Props){
         {quality.hints.map((h,i)=><p key={i} className="small" style={{margin:'6px 0 0'}}>{quality.score>=75?'✓ ':''}{h}</p>)}
       </div>}
       <div className="grid2">
-        <div className="card">
+        <div className="card trace-persp-card" id="trace-step-1">
           <h3>{tr('trace.s2')}</h3>
           {!img && <p className="muted">Upload a photo of your sheet to begin. A sample demo drawing can be generated: </p>}
           {!img && <button className="btn secondary" onClick={()=>{
@@ -308,6 +321,12 @@ export default function TraceStudio({project, update, notify}:Props){
             <img src={img.src} alt="" style={{position:'absolute',width:'300%',height:'300%',maxWidth:'none',left:`${-(cornerLoupe.fx*300-50)}%`,top:`${-(cornerLoupe.fy*300-50)}%`}}/>
             <span style={{position:'absolute',left:'50%',top:'50%',width:2,height:2,background:'#D94E1F',transform:'translate(-50%,-50%)'}}/>
           </div>}
+          {quality && <div style={{position:'absolute',top:10,left:10,zIndex:6}}><span className={`chip ${quality.score>=75?'ok':quality.score>=50?'warn':'err'}`} style={{background:'rgba(255,255,255,0.92)'}}>Photo {quality.score}/100</span></div>}
+          <div className="row wrap no-print" style={{position:'absolute',left:'50%',transform:'translateX(-50%)',bottom:10,zIndex:6,background:'rgba(255,255,255,0.92)',border:'1px solid #E7E1D5',borderRadius:999,padding:6,gap:6,boxShadow:'0 8px 24px rgba(0,0,0,0.14)'}} onPointerDown={e=>e.stopPropagation()}>
+            <button className="btn small secondary" onClick={()=>camRef.current?.click()}>📷 Retake</button>
+            <button className="btn small btn-primary-cta" disabled={!!busy} onClick={autoScan}>✨ Auto Scan</button>
+            <button className="btn small secondary" disabled={!img} onClick={()=>{ if(!img) return; const c2=autoPaperCorners(img); if(c2){ setCorners(c2); setCornersTouched(true); notify('Paper corners found automatically — drag to fine-tune.'); } else notify('Could not find 4 clear corners — drag them by hand.'); }}>Auto corners</button>
+          </div>
           <p className="muted small">{cornersTouched? 'Corners placed — next: Clean (Step 3). Drag any corner to fine-tune.' : 'Drag the 4 numbered corners onto your sheet corners — or tap Auto-find paper corners. Nothing is cropped silently.'} Content inside is warped to a flat {sheet} rectangle.</p>
           <div className="row wrap"><button className="btn small secondary" onClick={()=> corners&&setCorners([{x:20,y:20},{x:img!.width-20,y:20},{x:img!.width-20,y:img!.height-20},{x:20,y:img!.height-20}])} disabled={!img}>Reset to full photo</button><button className="btn small secondary" disabled={!img} onClick={()=>rotateImage(-1)}>↺ Rotate -90°</button>
           <button className="btn small secondary" disabled={!img} onClick={()=>rotateImage(1)}>↻ Rotate +90°</button>
@@ -315,34 +334,46 @@ export default function TraceStudio({project, update, notify}:Props){
         </div>
 
         <div style={{display:'flex',flexDirection:'column',gap:14}}>
-          <div className="card">
+          <div className="card" id="trace-step-2">
             <h3>{tr('trace.s3')}</h3>
             <div className="row wrap">
               <label style={{flex:1}}>Scan mode<select value={scanMode} onChange={e=>setScanMode(e.target.value as any)} aria-label="Scan mode"><option value="bw">Document (B/W + trace)</option><option value="gray">Document (grayscale scan)</option><option value="photo">Photo (colour scan)</option></select></label>
             <label style={{flex:1}}>Method<select value={method} onChange={e=>setMethod(e.target.value as any)}><option value="sauvola">Sauvola (best for faint pencil)</option><option value="bradley">Bradley (fast, uneven light)</option><option value="manual">Manual threshold</option></select></label>
               {method==='manual' && <label style={{flex:1}}>Threshold {threshold}<input type="range" min={80} max={240} value={threshold} onChange={e=>setThreshold(+e.target.value)}/></label>}
             </div>
-            <button className="btn" onClick={runClean} disabled={!img||!!busy}>Clean image</button>
+            <button className="btn" onClick={()=>runClean()} disabled={!img||!!busy}>Clean image</button>
             {scanUrl && <button className="btn small secondary" style={{marginLeft:8}} onClick={()=>{ const pg=project.pages.find(x=>x.id===project.activePageId)||project.pages[0]; if(!pg) return notify('Create a sheet first in Sheets.'); update(pr=>({...pr,images:[...pr.images,{id:uid(),name:(scanMode==='photo'?'Colour scan':'Grayscale scan'),dataUrl:scanUrl,xMm:pg.marginMm,yMm:pg.marginMm,wMm:pg.widthMm-pg.marginMm*2,hMm:(pg.widthMm-pg.marginMm*2)*0.72,pageId:pg.id,opacity:1}]})); notify('Scan placed on sheet “'+pg.name+'” — open Sheets to crop/knockout/frame it.'); }}>Send scan to Sheet</button>}
             <span className="muted small"> Illumination is normalised locally; construction lines preserved where Sauvola keeps them.</span>
             {busy>0 && <div style={{marginTop:10}}><div className="prog"><div style={{width:`${busy}%`}}/></div><button className="btn small danger" style={{marginTop:8}} onClick={()=>{ cancelledRef.current=true; activeWorkerRef.current?.terminate(); notify('Cancelling…'); }}>Cancel operation</button></div>}
-            {cleanedUrl && <div style={{marginTop:12}}><label>Cleaned preview (before / after is the photo at left after warp)</label><img src={cleanedUrl} alt="Cleaned black and white preview" style={{width:'100%',borderRadius:8,border:'1px solid var(--border)'}}/></div>}
+            {cleanedUrl && <div style={{marginTop:12}}><label>Before / After — drag to compare warped photo vs cleaned scan</label>
+              {warpedUrl ? <><div style={{position:'relative',borderRadius:10,overflow:'hidden',border:'1px solid var(--border)',touchAction:'none',cursor:'ew-resize',userSelect:'none'}}
+                onPointerDown={e=>{ (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); const r=e.currentTarget.getBoundingClientRect(); setBa2(Math.max(2,Math.min(98,((e.clientX-r.left)/r.width)*100))); }}
+                onPointerMove={e=>{ if(e.buttons) { const r=e.currentTarget.getBoundingClientRect(); setBa2(Math.max(2,Math.min(98,((e.clientX-r.left)/r.width)*100))); } }}>
+                <img src={warpedUrl} alt="Warped photo before cleaning" style={{width:'100%',display:'block'}}/>
+                <img src={cleanedUrl} alt="Cleaned black and white preview" style={{position:'absolute',inset:0,width:'100%',height:'100%',objectFit:'cover',clipPath:`inset(0 ${100-ba2}% 0 0)`}}/>
+                <div style={{position:'absolute',left:`${ba2}%`,top:0,bottom:0,width:3,background:'#D94E1F',transform:'translateX(-50%)'}} aria-hidden><span style={{position:'absolute',top:'50%',left:'50%',transform:'translate(-50%,-50%)',width:36,height:36,borderRadius:'50%',background:'#D94E1F',color:'#fff',display:'flex',alignItems:'center',justifyContent:'center',fontWeight:800}}>↔</span></div>
+                <span className="chip" style={{position:'absolute',top:8,left:8,background:'rgba(255,255,255,0.92)'}}>After · Cleaned</span>
+                <span className="chip" style={{position:'absolute',top:8,right:8,background:'rgba(255,255,255,0.92)'}}>Before · Photo</span>
+              </div>
+              <input type="range" min={2} max={98} value={ba2} onChange={e=>setBa2(+e.target.value)} aria-label="Before after cleaning slider" style={{width:'100%',marginTop:8}}/></>
+              : <img src={cleanedUrl} alt="Cleaned black and white preview" style={{width:'100%',borderRadius:8,border:'1px solid var(--border)'}}/>}
+            </div>}
           </div>
 
-          <div className="card">
+          <div className="card" id="trace-step-3">
             <h3>{tr('trace.s4')}</h3>
             <div className="row wrap" style={{marginBottom:10}} role="radiogroup" aria-label="Vectorisation mode">
               <button className={`btn small ${mode==='centerline'?'':'secondary'}`} onClick={()=>setMode('centerline')} aria-pressed={mode==='centerline'}>Centreline skeleton<br/><span className="small">single strokes</span></button>
               <button className={`btn small ${mode==='filled'?'':'secondary'}`} onClick={()=>setMode('filled')} aria-pressed={mode==='filled'}>Filled poché<br/><span className="small">walls / solid areas</span></button>
             </div>
-            <button className="btn btn-primary-cta" onClick={runTrace} disabled={!binary||!!busy}>Generate editable vectors</button>
+            <button className="btn" onClick={()=>runTrace()} disabled={!binary||!!busy}>Generate editable vectors</button>
             {generatedIds.length>0 && <><span className="muted small"> {generatedIds.length} shapes in project.</span> <button className="btn small secondary" onClick={()=>{ const shapes=project.shapes.filter(x=>generatedIds.includes(x.id)); const [sw2,sh2]=SHEETS[sheet]!; const body=shapes.map(x=>shapeToSvg(x)).join(''); const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sw2} ${sh2}" width="${sw2}mm" height="${sh2}mm">${body}</svg>`; const b=new Blob([svg],{type:'image/svg+xml'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='arcora-trace.svg'; a.click(); notify('Traced SVG downloaded — editable vectors, not a photo.'); }}>Export traced SVG</button> <button className="btn small danger" onClick={deleteTrace}>Remove trace batch</button></>}
             <p className="muted small">Centreline uses Zhang–Suen thinning + path reconstruction. Filled uses boundary contour tracing. Different algorithms, as specified. Edit nodes in Draw afterwards.</p>
           </div>
         </div>
       </div>
 
-      <div className="card" style={{marginTop:14}}>
+      <div className="card" id="trace-step-4" style={{marginTop:14}}>
         <h3>{tr('trace.s5')}</h3>
         <p className="muted">Click two points on the <em>cleaned</em> preview (or use sheet-size mapping — trace already maps px→mm by sheet). For a known distance between two marks, click them below using the cleaned image coordinates picker.</p>
         {cleanedUrl ? <>
@@ -386,7 +417,7 @@ export default function TraceStudio({project, update, notify}:Props){
         </div>
       </div>
 
-      <div className="card" style={{marginTop:14}}>
+      <div className="card" id="trace-step-5" style={{marginTop:14}}>
         <h3>{tr('trace.s6')}</h3>
         <div className="row wrap" style={{marginBottom:10}}>
           {(['overlay','split','original','vector'] as const).map(m=><button key={m} className={`btn small ${compare===m?'':'secondary'}`} onClick={()=>setCompare(m)}>{m}</button>)}

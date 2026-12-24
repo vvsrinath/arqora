@@ -250,3 +250,12 @@
 - Sheets rebuilt: page-chip tabs, gray desk with paper shadow, correct % margin guides + centre lines, reserved title-block strip (no more overlap), single sticky inspector (Preflight with plain-English 1-click fixes → Placed Images → Sheet Settings → Templates & Audit), audit block anchored to drawing bbox.
 - Header: persistent breadcrumb [Project] › [Studio] + Saved ✓ chip; mobile bottom dock uses 1-word studio tabs.
 - Tests: 102 pass (incl. WASM parity + render).
+
+## 3.5.0 — CamScanner-style Trace workspace + touch precision fixes
+- Trace redesigned as a capture workspace: sticky perspective stage (desktop) / compact sticky stage (mobile), floating glass capture pill (Retake · ✨ Auto Scan · Auto corners), photo-quality chip overlaid on the canvas, clickable 6-stage stepper (Photograph→Correct→Clean→Trace→Calibrate→Verify) scrolling to each panel.
+- One-tap Auto Scan: auto-detects corners (Harris) → cleans → traces, with stale-closure fix (binary ref) verified live (demo sketch: 10→20 shapes).
+- Scan modes: Document B/W, Grayscale, Colour photo — with Before/After wipe slider in Step 3 and "Send scan to Sheet" placing the scan as a framed placed image.
+- Touch: 2-finger pinch entry cancels in-progress drafts (no accidental dots); pencil/freehand commits require ≥40ms + real movement; loupe also follows endpoint drafting; snap-lock haptics (vibrate 10ms) on lock changes.
+- Fixes: double-click Fit only on empty canvas (no zoom hijack when double-clicking shapes); text hit-area sized from text length/lines; traced auto-dimension text sized to sheet-mm.
+- Live QA sweep across Draw/Ortho/Sheets/Utilities/Review interactions: zero console errors.
+- Tests: 90 pass.
