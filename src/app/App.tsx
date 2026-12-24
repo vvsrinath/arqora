@@ -170,9 +170,9 @@ export default function App(){
       exportPdfHtml={(p:ArqoraProject)=>downloadBlob(new Blob([buildPrintHtml(p)],{type:'text/html'}),`${p.name.replace(/\s+/g,'-')}-sheets.html`)}/>;
       case 'trace': return project? <TraceStudio project={project} update={mutate} notify={notify}/>:null;
       case 'learn': return <LearnStudio project={project} visited={visited} go={(v)=>goView(v as View)}/>;
-      case 'draw': return project? <VectorStudio project={project} update={mutate} updateLive={updateLive} pushUndo={pushUndo} commitLive={commitLive} mode={mode} notify={notify} onOpenTrace={()=>goView('trace')} onUndo={undo} onRedo={redo} onLoadSample={()=>createSample('jury')}/>:null;
+      case 'draw': return project? <VectorStudio project={project} update={mutate} updateLive={updateLive} pushUndo={pushUndo} commitLive={commitLive} mode={mode} notify={notify} onOpenTrace={()=>goView('trace')} onUndo={undo} onRedo={redo} onLoadSample={()=>createSample('jury')} onLoadSampleKind={(k:string)=>createSample(k as SampleKind)}/>:null;
       case 'ortho': return project? <OrthoStudio project={project} update={mutate} notify={notify} goSheets={()=>goView('sheets')}/>:null;
-      case 'sheets': return project? <SheetsStudio project={project} institutions={institutions} update={mutate} notify={notify}/>:null;
+      case 'sheets': return project? <SheetsStudio project={project} institutions={institutions} update={mutate} notify={notify} goCampus={()=>goView('campus')}/>:null;
       case 'campus': return project? <CampusStudio project={project} institutions={institutions} setInstitutions={setInstitutions} update={mutate} notify={notify}/>:null;
       case 'portfolio': return <PortfolioStudio projects={projects} current={project} open={openProject} go={(v)=>goView(v as View)} notify={notify}/>;
       case 'review': return project? <ReviewStudio project={project} update={mutate} notify={notify}/>:null;
@@ -216,7 +216,7 @@ export default function App(){
         <button className="btn small secondary" onClick={()=>setPaletteOpen(true)} aria-label={tt('app.commandPalette')}>🔍 ⌘K</button>
       </div>
       <StudioErrorBoundary resetKey={view+ (project?.id||'')} diagnostics={{view, projectName: project?.name, shapes: project?.shapes.length}}><React.Suspense fallback={<div className="card"><div className="skeleton" aria-label="Loading…"/><p className="muted" style={{marginTop:10}}>Opening… this loads only what you tapped, so the phone stays fast.</p></div>}>{renderView()}</React.Suspense></StudioErrorBoundary>
-      <footer className="muted small no-print" style={{marginTop:28,textAlign:'center'}}>ARQORA 2.4.1 · © 2026 Srinath Vatchavari Venkateshan — All rights reserved · Created & developed by Srinath Vatchavari Venkateshan · Offline-first PWA · Projects stored locally — export .arch backups regularly.</footer>
+      <footer className="muted small no-print" style={{marginTop:28,textAlign:'center'}}>ARQORA 3.3.0 · © 2026 Srinath Vatchavari Venkateshan — All rights reserved · Created & developed by Srinath Vatchavari Venkateshan · Offline-first PWA · Projects stored locally — export .arch backups regularly.</footer>
     </main>
 
     <nav className="bottom-nav no-print" aria-label="Mobile navigation">

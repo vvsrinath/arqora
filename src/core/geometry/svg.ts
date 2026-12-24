@@ -72,14 +72,14 @@ export function hatchDefs(): string {
 }
 export function parseSvg(text:string): {paths:{points:{x:number;y:number}[]}[] } {
   // Minimal safe parser: extract point lists from path/polyline/polygon/line/rect/circle. Scripts stripped.
-  const clean=text.replace(/<script[\s\S]!*?<\/script>/gi,'').replace(/<defs[\s\S]!*?<\/defs>/gi,'').replace(/on\w+="[^"]*"/gi,'').replace(/href\s*=\s*"javascript:[^"]*"/gi,'');
+  const clean=text.replace(/<script[\s\S]*?<\/script>/gi,'').replace(/<defs[\s\S]*?<\/defs>/gi,'').replace(/on\w+="[^"]*"/gi,'').replace(/href\s*=\s*"javascript:[^"]*"/gi,'');
   const paths:{points:{x:number;y:number}[]}[]=[];
   const num=(s:string)=>parseFloat(s)||0;
-  const reLine=/<line[^>]!*x1="([\d.-]+)"[^>]*y1="([\d.-]+)"[^>]*x2="([\d.-]+)"[^>]*y2="([\d.-]+)"/gi; let m:any;
+  const reLine=/<line[^>]*x1="([\d.-]+)"[^>]*y1="([\d.-]+)"[^>]*x2="([\d.-]+)"[^>]*y2="([\d.-]+)"/gi; let m:any;
   while((m=reLine.exec(clean))) paths.push({points:[{x:num(m[1]!),y:num(m[2]!)},{x:num(m[3]!),y:num(m[4]!)}]});
-  const rePts=/<(polyline|polygon)[^>]!*points="([^"]+)"/gi;
+  const rePts=/<(polyline|polygon)[^>]*points="([^"]+)"/gi;
   while((m=rePts.exec(clean))){ const pts=m[2]!.trim().split(/[\s,]+/).filter(Boolean).map(Number); const points=[]; for(let i=0;i<pts.length-1;i+=2) points.push({x:pts[i]!,y:pts[i+1]!}); if(points.length>=2) paths.push({points}); }
-  const rePath=/<path[^>]!*d="([^"]+)"/gi;
+  const rePath=/<path[^>]*d="([^"]+)"/gi;
   while((m=rePath.exec(clean))){ const pts:{x:number;y:number}[]=[]; const tokens=m[1]!.match(/-?\d+\.?\d*(?:e-?\d+)?/gi)||[]; for(let i=0;i<tokens.length-1;i+=2){ const x=parseFloat(tokens[i]!),y=parseFloat(tokens[i+1]!); if(isFinite(x)&&isFinite(y)) pts.push({x,y}); } if(pts.length>=2) paths.push({points:pts}); }
   return {paths};
 }

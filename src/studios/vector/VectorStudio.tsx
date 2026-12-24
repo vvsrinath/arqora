@@ -8,7 +8,7 @@ import { parseDxf } from '../../core/geometry/dxf';
 import { shapesToDxf } from '../../core/geometry/dxfExport';
 import { shapeToSvg, shapesToSvg, parseSvg, gradientDef, shadowFilterDef } from '../../core/geometry/svg';
 
-interface Props { project: ArqoraProject; update: (fn:(p:ArqoraProject)=>ArqoraProject, label?:string)=>void; updateLive?: (fn:(p:ArqoraProject)=>ArqoraProject)=>void; pushUndo?: (label?:string)=>void; commitLive?: (label?:string)=>void; mode: string; notify:(m:string)=>void; onOpenTrace:()=>void; onUndo?:()=>void; onRedo?:()=>void; onLoadSample?:()=>void; }
+interface Props { project: ArqoraProject; update: (fn:(p:ArqoraProject)=>ArqoraProject, label?:string)=>void; updateLive?: (fn:(p:ArqoraProject)=>ArqoraProject)=>void; pushUndo?: (label?:string)=>void; commitLive?: (label?:string)=>void; mode: string; notify:(m:string)=>void; onOpenTrace:()=>void; onUndo?:()=>void; onRedo?:()=>void; onLoadSample?:()=>void; onLoadSampleKind?:(k:string)=>void; }
 
 const TOOLS: {id:Tool; label:string; icon:string; hint:string}[] = [
   {id:'select',label:'Select',icon:'↖',hint:'Click a shape to select. Shift-click adds more. Drag to move together.'},
@@ -35,7 +35,35 @@ const TOOLS: {id:Tool; label:string; icon:string; hint:string}[] = [
 ];
 
 const TOOL_GROUP: Record<string,string> = { select:'Edit', pan:'Edit', node:'Edit', eraser:'Edit', join:'Edit', line:'Basic', rect:'Basic', circle:'Basic', ellipse:'Basic', polygon:'Basic', pencil:'Basic', fill:'Basic', polyline:'Path', arc:'Path', bezier:'Path', freehand:'Path', text:'Annotate', dimension:'Annotate', leader:'Annotate', hatch:'Annotate', measure:'Annotate' };
-export default function VectorStudio({project, update, updateLive, pushUndo, commitLive, mode, notify, onOpenTrace, onUndo, onRedo, onLoadSample}: Props){
+export function cadPrompt(tool: string, draftCount: number, typed: string, joinFirst: boolean): string {
+  if (typed) return 'Length: ' + typed + ' mm — Enter to place';
+  if (joinFirst) return 'JOIN: pick second endpoint';
+  if (draftCount > 0) return 'Specify next point — or type a length in mm + Enter';
+  const m: Record<string,string> = {
+    line: 'Line: tap start point — or type length in mm',
+    polyline: 'Polyline: tap each corner, double-click to finish',
+    rect: 'Rectangle: tap one corner, drag to the opposite corner',
+    circle: 'Circle: tap centre, then tap the edge',
+    ellipse: 'Ellipse: drag a bounding box',
+    polygon: 'Polygon: tap corners, double-click to close',
+    arc: 'Arc: centre, start point, end point',
+    bezier: 'Bezier: tap anchor points',
+    freehand: 'Freehand: draw freely, lift finger to finish',
+    pencil: 'Pencil: draw freely — smooth sketch lines',
+    text: 'Text: tap where the text goes, then type in Properties',
+    dimension: 'Dimension: tap two points to measure between them',
+    leader: 'Leader: tap points, then add the note in Properties',
+    hatch: 'Hatch: tap inside a closed shape to fill it',
+    measure: 'Measure: tap two points',
+    eraser: 'Eraser: tap or drag over shapes to erase',
+    fill: 'Fill: tap inside a closed shape',
+    join: 'Join: tap a glowing endpoint dot',
+    node: 'Nodes: drag points — click a line to add a point',
+    pan: 'Pan: drag to move the view',
+  };
+  return m[tool] || 'Command: pick a tool, then click / drag';
+}
+export default function VectorStudio({project, update, updateLive, pushUndo, commitLive, mode, notify, onOpenTrace, onUndo, onRedo, onLoadSample, onLoadSampleKind}: Props){
   const tr=useT();
   const live = updateLive || update;
   const svgRef=useRef<SVGSVGElement>(null);
@@ -58,6 +86,8 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   const [typedDist,setTypedDist]=useState('');
   const [marquee,setMarquee]=useState<{x1:number;y1:number;x2:number;y2:number}|null>(null);
   const [moreOpen,setMoreOpen]=useState(false);
+  const [openGroup,setOpenGroup]=useState<string|null>(null);
+  const TOOL_KEYS: Record<string,string> = {line:'L',rect:'R',circle:'C',ellipse:'O',polyline:'',pencil:'P',freehand:'',text:'T',dimension:'D',leader:'',hatch:'H',measure:'M',select:'V',node:'',pan:'',eraser:'X',fill:'',join:'',arc:''};
   const [inspectorOpen,setInspectorOpen]=useState(false);
   const prevSelCount=useRef(0);
   useEffect(()=>{ if(selIds.length>0&&prevSelCount.current===0) setInspectorOpen(true); prevSelCount.current=selIds.length; },[selIds.length]);
@@ -75,6 +105,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   const longPressRef=useRef<any>(null);
   const [spaceDown,setSpaceDown]=useState(false);
   const tapRef=useRef<{t:number;d:number}|null>(null);
+  const strokeStartRef=useRef(0); const prevSnapRef=useRef('');
   useEffect(()=>{ const dn=(e:KeyboardEvent)=>{ if(e.code==='Space'&&!(e.target instanceof HTMLInputElement)&&!(e.target instanceof HTMLTextAreaElement)){ setSpaceDown(true); } }; const up=(e:KeyboardEvent)=>{ if(e.code==='Space') setSpaceDown(false); }; window.addEventListener('keydown',dn); window.addEventListener('keyup',up); return ()=>{ window.removeEventListener('keydown',dn); window.removeEventListener('keyup',up); }; },[]);
   const dragRef=useRef<{mode:string; start:Vec; orig:Shape|null; origAll?:Record<string,Shape>; nodeIdx:number; shapeId:string; selIds?:string[]; handle?:string; center?:Vec; origCorner?:Vec; startAng?:number}|null>(null);
   const fileRef=useRef<HTMLInputElement>(null);
@@ -122,13 +153,14 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   };
   const onDown=(e:React.PointerEvent)=>{
     pointersRef.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    if(pointersRef.current.size===2){ tapRef.current={t:Date.now(),d:0}; const pts=[...pointersRef.current.values()]; pinchRef.current={d:Math.hypot(pts[0]!.x-pts[1]!.x,pts[0]!.y-pts[1]!.y),cx:(pts[0]!.x+pts[1]!.x)/2,cy:(pts[0]!.y+pts[1]!.y)/2}; dragRef.current=null; return; }
+    if(pointersRef.current.size===2){ tapRef.current={t:Date.now(),d:0}; setDraftPts([]); setTypedDist(''); const pts=[...pointersRef.current.values()]; pinchRef.current={d:Math.hypot(pts[0]!.x-pts[1]!.x,pts[0]!.y-pts[1]!.y),cx:(pts[0]!.x+pts[1]!.x)/2,cy:(pts[0]!.y+pts[1]!.y)/2}; dragRef.current=null; return; }
     if(pointersRef.current.size>1) return;
     try{ svgRef.current?.setPointerCapture(e.pointerId); }catch{}
     if(longPressRef.current) clearTimeout(longPressRef.current);
     if(tool==='select'||tool==='node'){ const sx=e.clientX, sy=e.clientY; longPressRef.current=setTimeout(()=>{ const w0=toWorld({clientX:sx,clientY:sy}); for(let i2=project.shapes.length-1;i2>=0;i2--){ if(hitTest(project.shapes[i2]!,w0,10/view.k)){ setSelId(project.shapes[i2]!.id); const r=svgRef.current?.getBoundingClientRect(); setCtxMenu({x:sx-(r?.left||0),y:sy-(r?.top||0),id:project.shapes[i2]!.id}); break; } } },650); }
     const raw=toWorld(e); let p=snapped(raw); if(tool==='pencil') p=raw; setCursor(p);
-    if(e.pointerType==='touch' && dragRef.current && ['node','move','transform','rotate'].includes(dragRef.current.mode)) setLoupe({cx:e.clientX,cy:e.clientY,wx:p.x,wy:p.y});
+    if(e.pointerType==='touch' && ((dragRef.current && ['node','move','transform','rotate'].includes(dragRef.current.mode)) || draftPts.length>0)) setLoupe({cx:e.clientX,cy:e.clientY,wx:p.x,wy:p.y});
+    { const sk=snapKind; if(sk && sk!==prevSnapRef.current){ prevSnapRef.current=sk; try{ navigator.vibrate?.(10); }catch{} } if(!sk) prevSnapRef.current=''; }
     if(tool==='pan'){ dragRef.current={mode:'pan',start:raw,orig:null,nodeIdx:-1,shapeId:''}; return; }
     if(tool==='eraser'){ let hit=false; for(let i2=project.shapes.length-1;i2>=0;i2--){ if(hitTest(project.shapes[i2]!,p,18/view.k)){ const nm=project.shapes[i2]!.name; const id2=project.shapes[i2]!.id; update(pr=>({...pr,shapes:pr.shapes.filter(x=>x.id!==id2)})); hit=true; notify('Erased '+nm+'. Undo to restore.'); break; } } dragRef.current={mode:'eraser',start:p,orig:null,nodeIdx:-1,shapeId:''}; return; }
     if(tool==='fill'){ for(let i2=project.shapes.length-1;i2>=0;i2--){ const sh=project.shapes[i2]!; if((sh.kind==='rect'||sh.kind==='polygon'||sh.kind==='hatch'||sh.kind==='ellipse'||sh.kind==='circle')&&hitTest(sh,p,18/view.k)){ update(pr=>({...pr,shapes:pr.shapes.map(x=>x.id===sh.id?{...x,fill:fillColor}:x)})); setSelId(sh.id); notify('Filled “'+sh.name+'”.'); return; } } notify('Fill needs a closed shape — click inside a rectangle, polygon or circle.'); return; }
@@ -178,14 +210,15 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
         setDraftPts(prev=>[...prev,p]); break; }
       case 'polyline': case 'polygon': case 'bezier': case 'leader': setDraftPts(prev=>[...prev,p]); break;
       case 'arc': { const np=[...draftPts,p]; setDraftPts(np); if(np.length===3){ const c=np[0]!,r=dist(c,np[1]!); commitShape(makeShape({...base,kind:'arc',name:'Arc',points:[c,{x:r,y:0},np[1]!,np[2]!]})); setDraftPts([]); } } break;
-      case 'freehand': case 'pencil': { dragRef.current={mode:'freehand',start:p,orig:null,nodeIdx:-1,shapeId:''}; setDraftPts([p]); } break;
+      case 'freehand': case 'pencil': { strokeStartRef.current=Date.now(); dragRef.current={mode:'freehand',start:p,orig:null,nodeIdx:-1,shapeId:''}; setDraftPts([p]); } break;
     }
   };
   const onMove=(e:React.PointerEvent)=>{
     if(pointersRef.current.has(e.pointerId)) pointersRef.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(pointersRef.current.size>=2&&pinchRef.current){ const pts=[...pointersRef.current.values()]; const d=Math.hypot(pts[0]!.x-pts[1]!.x,pts[0]!.y-pts[1]!.y); const cx=(pts[0]!.x+pts[1]!.x)/2, cy=(pts[0]!.y+pts[1]!.y)/2; const pr=pinchRef.current; if(pr.d>0&&d>0){ const svg=svgRef.current; const rect=svg?.getBoundingClientRect(); const scale=(rect? rect.width/ (1600/Math.max(0.05,view.k)) : 1); setView(v=>{ const nk=Math.max(0.05,Math.min(8,v.k*(d/pr.d))); return {x:v.x+(cx-pr.cx)/Math.max(0.05,v.k)*0.6, y:v.y+(cy-pr.cy)/Math.max(0.05,v.k)*0.6, k:nk}; }); } pinchRef.current={d,cx,cy}; return; }
     const raw=toWorld(e); let p=snapped(raw); if(tool==='pencil') p=raw; setCursor(p);
-    if(e.pointerType==='touch' && dragRef.current && ['node','move','transform','rotate'].includes(dragRef.current.mode)) setLoupe({cx:e.clientX,cy:e.clientY,wx:p.x,wy:p.y});
+    if(e.pointerType==='touch' && ((dragRef.current && ['node','move','transform','rotate'].includes(dragRef.current.mode)) || draftPts.length>0)) setLoupe({cx:e.clientX,cy:e.clientY,wx:p.x,wy:p.y});
+    { const sk=snapKind; if(sk && sk!==prevSnapRef.current){ prevSnapRef.current=sk; try{ navigator.vibrate?.(10); }catch{} } if(!sk) prevSnapRef.current=''; }
     const drag=dragRef.current;
     if(drag?.mode==='pan'){ setView(v=>({...v,x:v.x+(raw.x-drag.start.x),y:v.y+(raw.y-drag.start.y)})); drag.start=raw; return; }
     if((drag?.mode==='transform'||drag?.mode==='rotate')&&drag.origAll&&drag.center){
@@ -214,7 +247,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
     const drag=dragRef.current; dragRef.current=null; if(drag?.mode==='move'||drag?.mode==='node'||drag?.mode==='transform'||drag?.mode==='rotate') commitLive?.('transform');
     if(drag?.mode==='marquee'&&marquee){ const hits=shapesInMarquee(project.shapes,marquee); const ids=hits.map(x=>x.id); setSelIds(e.shiftKey? [...new Set([...selIds,...ids])] : ids); if(ids.length) notify(ids.length+' shape(s) selected. Drag to move them together.'); setMarquee(null); }
     setLoupe(null);
-    if(drag?.mode==='freehand'&&draftPts.length>3){ const base={layerId:activeLayer,stroke,strokeWidthMm:weight,fill:'none',dash:''}; const pts = tool==='pencil'? chaikin(draftPts,2) : douglasPeucker(draftPts,1); commitShape(makeShape({...base,kind:'path',name: tool==='pencil'?'Pencil sketch':'Freehand',points:pts})); }
+    if(drag?.mode==='freehand'&&draftPts.length>3&&(Date.now()-strokeStartRef.current>=40||draftPts.length>14)){ const base={layerId:activeLayer,stroke,strokeWidthMm:weight,fill:'none',dash:''}; const pts = tool==='pencil'? chaikin(draftPts,2) : douglasPeucker(draftPts,1); commitShape(makeShape({...base,kind:'path',name: tool==='pencil'?'Pencil sketch':'Freehand',points:pts})); }
     setDraftPts(prev=> drag?.mode==='freehand'? []:prev);
   };
   const fitView=()=>{ const pts=project.shapes.flatMap(sh=>sh.points); if(pts.length<2) return; const b=bbox(pts); const w=Math.max(200,b.x2-b.x1), h=Math.max(200,b.y2-b.y1); const k=Math.max(0.02,Math.min(2.5,Math.min(1500/w,920/h))); setView({x:b.x1-w*0.06,y:b.y1-h*0.06,k}); };
@@ -293,11 +326,32 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   return (
     <div tabIndex={0} onKeyDown={onKey} aria-label="Vector studio canvas">
       <div className="primary-strip no-print" role="toolbar" aria-label="Primary tools">
-        {([['select','↖ Select'],['line','╱ Line'],['rect','▭ Rectangle'],['pencil','✏️ Pencil']] as [Tool,string][]).map(([tid,lab])=>(
-          <button key={tid} className={`icon-btn ${tool===tid?'active':''}`} style={{minHeight:52}} onClick={()=>{ setTool(tid); setDraftPts([]); try{ navigator.vibrate?.(8); }catch{} }} aria-pressed={tool===tid}>{lab}</button>))}
-        <button className="icon-btn" style={{minHeight:52}} onClick={()=>setMoreOpen(v=>!v)} aria-expanded={moreOpen} aria-haspopup="true" title="All tools, layers, snap and canvas settings">⋯ More tools</button>
+        {([
+          {id:'select', label:'Select', icon:'↖', tools:['select','node','pan']},
+          {id:'draw', label:'Draw', icon:'╱', tools:['line','polyline','pencil','freehand']},
+          {id:'shapes', label:'Shapes', icon:'▭', tools:['rect','circle','ellipse','polygon','arc']},
+          {id:'annotate', label:'Annotate', icon:'↔', tools:['dimension','text','leader','hatch','measure']},
+        ] as const).map(g => {
+          const activeTool = (TOOLS.find(t=>t.id===tool && (g.tools as unknown as string[]).includes(t.id)));
+          const slotLabel = activeTool ? tr('tool.'+activeTool.id) : g.label;
+          const isOpen = openGroup===g.id;
+          return <span key={g.id} style={{position:'relative',display:'inline-block'}}>
+            <button className={`icon-btn ${activeTool?'active':''}`} style={{minHeight:52}} onClick={()=>{ setOpenGroup(isOpen? null:g.id); try{ navigator.vibrate?.(8);}catch{} }} aria-expanded={isOpen} aria-haspopup="menu" title={g.label+' tools'}>{g.icon} {slotLabel} ▾</button>
+            {isOpen && <span className="flyout-menu" role="menu" onMouseLeave={()=>setOpenGroup(null)}>
+              {g.tools.map(tid=>{ const ft=TOOLS.find(x=>x.id===tid)!; const sc=TOOL_KEYS[tid]||''; return <button key={tid} className={`flyout-item ${tool===tid?'active':''}`} onClick={()=>{ setTool(tid); setDraftPts([]); setOpenGroup(null); try{ navigator.vibrate?.(8);}catch{} }}><span aria-hidden>{ft.icon}</span>{tr('tool.'+tid)}{sc && <span className="flyout-key">{sc}</span>}</button>; })}
+            </span>}
+          </span>;
+        })}
+        <span style={{position:'relative',display:'inline-block'}}>
+          <button className="icon-btn" style={{minHeight:52}} onClick={()=>setOpenGroup(openGroup==='modify'? null:'modify')} aria-expanded={openGroup==='modify'} aria-haspopup="menu" title="Modify selection">ƒx Modify ▾</button>
+          {openGroup==='modify' && <span className="flyout-menu" role="menu" onMouseLeave={()=>setOpenGroup(null)}>
+            {([['Rotate +15°','rotate'],['Mirror ↔','mirrorV'],['Mirror ↕','mirrorH'],['Offset','offset'],['Trim at crossing','trim'],['Extend to line','extend'],['Join paths','join'],['Split path','split']] as [string,string][]).map(([lab,act])=>(
+              <button key={act} className="flyout-item" onClick={()=>{ setOpenGroup(null); if(act==='trim') trimSel(); else if(act==='extend') extendSel(); else if(act==='join') joinSel(); else if(act==='split') splitSel(); else transformSel(act); }}>{lab}</button>))}
+          </span>}
+        </span>
+        <button className="icon-btn" style={{minHeight:52}} onClick={()=>setMoreOpen(v=>!v)} aria-expanded={moreOpen} title="All tools + canvas settings (layer, weight, scale, snap)">⋯ More</button>
         <span className="spacer"/>
-        <button className={`icon-btn ${inspectorOpen?'active':''}`} style={{minHeight:52}} onClick={()=>setInspectorOpen(v=>!v)} aria-pressed={inspectorOpen} title="Properties panel (appears when you select something)">☰ Properties</button>
+        <button className={`icon-btn ${inspectorOpen?'active':''}`} style={{minHeight:52}} onClick={()=>setInspectorOpen(v=>!v)} aria-pressed={inspectorOpen} title="Properties panel">☰ Properties</button>
       </div>
       {moreOpen && <div className="toolbar draw-toolbar more-sheet no-print" role="toolbar" aria-label="All drawing tools">
         {TOOLS.filter(t=> mode==='advanced' || ['select','line','rect','circle','ellipse','pencil','eraser','fill','join','text','measure'].includes(t.id) || mode!=='beginner').map((t,ti,arr)=>{ const grp=TOOL_GROUP[t.id]!||''; const prevGrp=ti>0? (TOOL_GROUP[arr[ti-1]!.id]||''):''; return (<>{grp!==prevGrp && <span className="tool-group-label" aria-hidden>{grp}</span>}
@@ -399,7 +453,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
             <div className="mono" style={{display:'flex',justifyContent:'space-between',fontSize:10,marginTop:3}}><span>0</span><span>{seg>=1000? (seg/1000)+' m' : seg+' mm'}</span><span>{seg>=1000? (2*seg/1000)+' m' : (2*seg)+' mm'}</span></div>
           </div>; })()}
           <div className="statusbar" style={{position:'absolute',left:0,right:0,bottom:0}} role="status" aria-label="Drawing status">
-            <span style={{color:'#B4552D',fontWeight:700}}>{tool==='join'? (joinFirst?'JOIN: pick second endpoint':'JOIN: pick first endpoint (glowing dot)') : draftPts.length? (typedDist? 'Length: '+typedDist+' mm — Enter to place' : 'Specify next point (or type distance + Enter)') : tool==='eraser'? 'ERASER: click/drag over shapes' : tool==='fill'? 'FILL: click inside a closed shape' : tool==='pencil'? 'PENCIL: draw freely' : 'Command: pick a tool, then click / drag'}</span>
+            <span style={{color:'#B4552D',fontWeight:700}}>{cadPrompt(tool,draftPts.length,typedDist,!!joinFirst)}</span>
             <span>Cursor <strong>{cursor.x.toFixed(0)}, {cursor.y.toFixed(0)} mm</strong></span>
             <span>Real <strong>{draftPts.length? dist(draftPts[draftPts.length-1]!,cursor).toFixed(0):'0'} mm</strong> · Paper @ {project.scale} <strong>{draftPts.length? (dist(draftPts[draftPts.length-1]!,cursor)/scaleDen).toFixed(1):'0'} mm</strong></span>
             {snapKind && <span>Snap: <strong>{snapKind}</strong></span>}
@@ -425,15 +479,15 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
 
         {inspectorOpen && <div className="vec-inspector" style={{display:'flex',flexDirection:'column',gap:12}}>
           <div className="row"><strong className="small">Properties</strong><span className="spacer"/><button className="icon-btn small" onClick={()=>setInspectorOpen(false)} aria-label="Close properties">✕</button></div>
-          <div className="panel">
-            <h4>{tr('draw.snapping')}</h4>
+          <details className="panel" open={!sel}>
+            <summary style={{cursor:'pointer',fontWeight:700}}>{tr('draw.snapping')} <span className="muted small">(canvas settings)</span></summary>
             {(['endpoint','midpoint','center','intersection','perpendicular','tangent'] as const).map(k=>(
               <label key={k} style={{display:'flex',gap:8,alignItems:'center',textTransform:'capitalize'}}><input type="checkbox" style={{width:'auto'}} checked={(snap as any)[k]!} onChange={e=>setSnap(s=>({...s,[k]:e.target.checked}))}/> {k}</label>
             ))}
             <label style={{display:'flex',gap:8,alignItems:'center'}}><input type="checkbox" style={{width:'auto'}} checked={showGrid} onChange={e=>setShowGrid(e.target.checked)}/> Show grid</label>
             <label>Grid size (mm)<select value={snap.grid} onChange={e=>setSnap(s=>({...s,grid:+e.target.value}))}>{[0,10,50,100,250,500].map(g=><option key={g} value={g}>{g===0?'Off':g+' mm'}</option>)}</select></label>
-          </div>
 
+          </details>
           {sel ? (
           <div className="panel" aria-label="Selected shape properties">
             <h4>{sel.name} <span className="chip">{sel.kind}</span>{selIds.length>1 && <span className="chip ok">{selIds.length} selected</span>}{sel.groupId && <span className="chip">group</span>}</h4>
@@ -527,17 +581,17 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
             <p className="muted small">Active layer: <strong>{project.layers.find(l=>l.id===activeLayer)?.name}</strong> · {project.shapes.length} shapes</p>
           </div>
 
-          <div className="panel">
-            <h4>{tr('draw.outliner')}</h4>
+          <details className="panel">
+            <summary style={{cursor:'pointer',fontWeight:700}}>{tr('draw.outliner')}</summary>
             <p className="muted small">Keyboard/screen-reader friendly list. Click a name to select it.</p>
             <button className="btn small secondary" style={{marginBottom:8}} onClick={()=>setSelIds(project.shapes.map(x=>x.id))}>Select all (Ctrl+A)</button>
             <div style={{display:'flex',flexDirection:'column',gap:4,maxHeight:260,overflow:'auto'}}>
               {project.shapes.length===0? <span className="muted small">No shapes yet.</span> : project.shapes.map(sh=>(
                 <button key={sh.id} className={`icon-btn small ${selIds.includes(sh.id)?'active':''}`} style={{textAlign:'left'}} onClick={()=>setSelId(sh.id)} aria-pressed={selIds.includes(sh.id)}>{sh.name} <span className="muted">· {sh.kind} · {project.layers.find(l=>l.id===sh.layerId)?.name||sh.layerId}</span></button>))}
             </div>
-          </div>
-          <div className="panel">
-            <h4>{tr('draw.svgio')}</h4>
+          </details>
+          <details className="panel">
+            <summary style={{cursor:'pointer',fontWeight:700}}>{tr('draw.svgio')}</summary>
             <input ref={fileRef} type="file" accept=".svg,image/svg+xml" hidden onChange={e=>{ const f=e.target.files?.[0]; if(f) importSvg(f); e.target.value=''; }}/>
             <div className="row wrap">
               <button className="btn small secondary" onClick={()=>fileRef.current?.click()}>Import SVG</button>
@@ -547,7 +601,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
               <button className="btn small secondary" onClick={()=>dxfRef.current?.click()}>Import DXF (ASCII)</button>
             </div>
             <p className="muted small">Import strips scripts and event handlers. Supported: line, polyline, polygon, path points.</p>
-          </div>
+          </details>
         </div>}
       </div>
       <style>{`@media(max-width:900px){.vec-grid{grid-template-columns:1fr!important}}`}</style>

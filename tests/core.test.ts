@@ -498,3 +498,15 @@ describe('home samples (blank-canvas cure)',()=>{
     const j=buildSample('jury'); expect(j.pages.length).toBe(2); expect(j.pages[0].size).toBe('A2');
   });
 });
+
+import { cadPrompt } from '../src/studios/vector/VectorStudio';
+describe('cad prompt (live instruction bar)',()=>{
+  it('tells the next step per tool/state',()=>{
+    expect(cadPrompt('line',0,'')).toMatch(/tap start point/i);
+    expect(cadPrompt('line',1,'')).toMatch(/type a length/i);
+    expect(cadPrompt('line',1,'3500')).toContain('3500');
+    expect(cadPrompt('eraser',0,'')).toMatch(/erase/i);
+    expect(cadPrompt('join',0,'')).toMatch(/endpoint/i);
+    expect(cadPrompt('pencil',0,'')).toMatch(/draw freely/i);
+  });
+});

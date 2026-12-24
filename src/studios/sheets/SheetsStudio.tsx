@@ -9,7 +9,7 @@ import ProjectionSymbol from '../../components/ProjectionSymbol';
 import { getPerfSettings, loadImg, drawDownscaled } from '../../core/perf';
 import { loadAuditSummary, auditHash } from '../../core/rulesets';
 
-interface Props { project: ArqoraProject; institutions: Institution[]; update:(fn:(p:ArqoraProject)=>ArqoraProject)=>void; notify:(m:string)=>void; }
+interface Props { project: ArqoraProject; institutions: Institution[]; update:(fn:(p:ArqoraProject)=>ArqoraProject)=>void; notify:(m:string)=>void; goCampus?:()=>void; }
 
 export function sheetShapes(project: ArqoraProject, pageId: string): Shape[] {
   const page = project.pages.find(pg => pg.id === pageId);
@@ -35,11 +35,11 @@ export interface PreflightIssue { level:'error'|'warning'|'ok'; msg:string; }
 export function preflight(p:ArqoraProject): PreflightIssue[] {
   const issues:PreflightIssue[]=[]; const page=p.pages.find(x=>x.id===p.activePageId)||p.pages[0]!; if(!page) return [{level:'error',msg:'No sheet page.'}];
   const subj=p.subjects.find(s=>s.id===p.activeSubjectId);
-  if(!p.student.fullName) issues.push({level:'warning',msg:'Student name missing from title block (set it in Academic Profile).'});
+  if(!p.student.fullName) issues.push({level:'warning',msg:'Your name is missing from the title block — the jury will ask whose sheet this is. Tap “Add my name” below.'});
   if(!subj?.drawingTitle && !p.name) issues.push({level:'warning',msg:'Drawing title missing.'});
   if(!p.scale) issues.push({level:'error',msg:'Scale missing.'});
-  const thin=p.shapes.filter(s=>s.strokeWidthMm<0.13); if(thin.length) issues.push({level:'warning',msg:`${thin.length} line(s) below 0.13 mm minimum preset weight.`});
-  const hasNorth=p.shapes.some(s=>s.name.toLowerCase().includes('north')); if(!hasNorth) issues.push({level:'warning',msg:'No north arrow found on sheet (add via Utilities → North arrow, if site plan requires it).'});
+  const thin=p.shapes.filter(s=>s.strokeWidthMm<0.13); if(thin.length) issues.push({level:'warning',msg:`${thin.length} line(s) are thinner than 0.13 mm and may disappear when printed. Thicken them below.`});
+  const hasNorth=p.shapes.some(s=>s.name.toLowerCase().includes('north')); if(!hasNorth) issues.push({level:'warning',msg:'No north arrow on this sheet. If this is a site plan, add one below — exams deduct marks for a missing north point.'});
   if(!p.institutionId) issues.push({level:'warning',msg:'No institution profile selected — title block will show blank institution.'});
   p.images.filter(i=>i.pageId===page.id).forEach(img=>{ const dpi=(img.dataUrl.length*3/4); const effWpx=1200; const effDpi=effWpx/(img.wMm/25.4); if(effDpi<150) issues.push({level:'warning',msg:`Image “${img.name}” effective DPI may be low at placed size (~${effDpi.toFixed(0)} DPI est. from data). Check pixel dimensions vs placed mm.`}); });
   if(page.widthMm<=0||page.heightMm<=0) issues.push({level:'error',msg:'Invalid page dimensions.'});
@@ -81,7 +81,7 @@ export function TitleBlock({project, institutions, compact}:{project:ArqoraProje
   </div>;
 }
 
-export default function SheetsStudio({project, institutions, update, notify}:Props){
+export default function SheetsStudio({project, institutions, update, notify, goCampus}:Props){
   const tr=useT();
   const page=project.pages.find(p=>p.id===project.activePageId)||project.pages[0]!;
   const [grayscale,setGrayscale]=useState(false);
@@ -337,6 +337,9 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
           <h4>{tr('sheets.preflight')} <span className={`chip ${errors.length?'err':warnings.length?'warn':'ok'}`}>{status}</span></h4>
           {issues.map((i,x)=><div key={x} className="row" style={{marginBottom:6}}><span className={`chip ${i.level==='error'?'err':i.level==='warning'?'warn':'ok'}`}>{i.level}</span><span className="small">{i.msg}</span></div>)}
           {warnings.length>0 && <label style={{display:'flex',gap:8,marginTop:8}}><input type="checkbox" style={{width:'auto'}} checked={ackWarn} onChange={e=>setAckWarn(e.target.checked)}/> I acknowledge the warnings above.</label>}
+          {!project.student.fullName && <button className="btn small secondary" style={{marginTop:6,width:'100%'}} onClick={()=>goCampus?.()}>✏️ Fix: Add my name (Academic Profile)</button>}
+          {!project.shapes.some(x=>x.name.toLowerCase().includes('north')) && <button className="btn small secondary" style={{marginTop:6,width:'100%'}} onClick={()=>{ const arr=[{id:uid(),kind:'polyline' as const,layerId:'annotations',name:'North arrow',points:[{x:200,y:600},{x:260,y:520},{x:200,y:560},{x:140,y:520},{x:200,y:600}],stroke:'#111827',strokeWidthMm:0.5,fill:'none',fillOpacity:1,opacity:1,dash:''}]; update(pr=>({...pr,shapes:[...pr.shapes,...arr]})); notify('North arrow added — move/rotate it in Draw.'); }}>🧭 Fix: Add north arrow</button>}
+          {project.shapes.some(x=>x.strokeWidthMm<0.13) && <button className="btn small secondary" style={{marginTop:6,width:'100%'}} onClick={()=>{ update(pr=>({...pr,shapes:pr.shapes.map(x=>x.strokeWidthMm<0.13?{...x,strokeWidthMm:0.18}:x)})); notify('Thin lines thickened to 0.18 mm. Undo in Draw/Home if needed.'); }}>✏️ Fix: Thicken thin lines to 0.18 mm</button>}
           <button className="btn btn-primary-cta" style={{marginTop:10,width:'100%'}} onClick={printPdf} disabled={!!errors.length}>{tr('sheets.exportPdf')}</button>
           <button className="btn secondary" style={{marginTop:8,width:'100%'}} onClick={exportSheetSvg}>Export sheet drawing as SVG</button>
           <button className="btn secondary" style={{marginTop:8,width:'100%'}} onClick={async()=>{ try{ const svg=shapesToSvg(sheetShapes(project,page.id),page.widthMm,page.heightMm,page.name); const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'})); const img=await new Promise<HTMLImageElement>((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=url; }); const cw=2000, ch=Math.round(2000*page.heightMm/page.widthMm); const cnv=document.createElement('canvas'); cnv.width=cw; cnv.height=ch; const cx2=cnv.getContext('2d')!; cx2.fillStyle='#fff'; cx2.fillRect(0,0,cw,ch); cx2.drawImage(img,0,0,cw,ch); URL.revokeObjectURL(url); const b=await new Promise<Blob|null>(res=>cnv.toBlob(res,'image/png')); if(!b) throw new Error('encode'); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=`${page.name.replace(/\s+/g,'-')}.png`; a.click(); notify('Sheet PNG exported (2000px). For print use PDF at 100%.'); }catch{ notify('PNG export failed in this browser — use the sheets pack (.zip) instead.'); } }}>Export sheet as PNG</button>
