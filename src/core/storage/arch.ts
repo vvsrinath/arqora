@@ -1,6 +1,6 @@
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
 import type { ArqoraProject, Manifest, SheetPage, Institution } from '../model/types';
-import { shapeToSvg, hatchDefs, gradientDef, shadowFilterDef } from '../geometry/svg';
+import { shapeToSvg, hatchDefs, gradientDef, shadowFilterDef, wrapText } from '../geometry/svg';
 import { bbox } from '../geometry/utils';
 import { opfsPut, opfsAll, opfsDelete, opfsAvailable } from './opfs';
 import { migrateProject, stashCorrupt } from './migrate';
@@ -216,7 +216,7 @@ async function loadHtmlImage(src: string): Promise<HTMLImageElement> {
 }
 function svgImageUrl(svg: string): string { return URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })); }
 
-export async function buildSheetPdf(project: ArqoraProject, page: SheetPage, institutions: Institution[] = [], scaleMode: 'auto' | 'true' = 'auto'): Promise<Blob> {
+async function buildSheetPdfCanvas(project: ArqoraProject, page: SheetPage, institutions: Institution[] = [], scaleMode: 'auto' | 'true' = 'auto'): Promise<Blob> {
   const { PDFDocument } = await import('pdf-lib');
   const ppm = 300 / 25.4; // 300 DPI
   let cw = Math.round(page.widthMm * ppm), ch = Math.round(page.heightMm * ppm);
@@ -294,4 +294,226 @@ export async function buildSheetPdf(project: ArqoraProject, page: SheetPage, ins
   pg.drawImage(embedded, { x: 0, y: 0, width: pg.getWidth(), height: pg.getHeight() });
   const bytes = await doc.save();
   return new Blob([bytes as BlobPart], { type: 'application/pdf' });
+}
+
+/* ---------------- True-vector PDF (pdf-lib primitives, no full-page raster) ----------------
+ * Lines/polylines/polygons/circles/ellipses/arcs map to pdf-lib vector ops
+ * (drawSvgPath / drawCircle / drawEllipse) at infinite resolution; only embedded
+ * raster photos are rasterised. Falls back to the 300-DPI canvas composite
+ * (buildSheetPdfCanvas) if anything unexpected throws. */
+
+type Pt2 = [number, number];
+/** SVG path data (in PDF points) for the stroked/filled kinds. Text/dimension labels are drawn separately.
+ *  Circle/ellipse return null here — the builder uses native drawCircle/drawEllipse for them. Pure + exported for tests. */
+export function pdfPathForShape(s: ArqoraProject['shapes'][number], T: (x: number, y: number) => Pt2): string | null {
+  const P = (x: number, y: number) => { const [a, b] = T(x, y); return `${a.toFixed(2)} ${b.toFixed(2)}`; };
+  const pts = s.points;
+  const poly = (list: { x: number; y: number }[], close: boolean) => list.length ? `M ${list.map(q => P(q.x, q.y)).join(' L ')}${close ? ' Z' : ''}` : null;
+  switch (s.kind) {
+    case 'line': return pts.length >= 2 ? poly([pts[0]!, pts[pts.length - 1]!], false) : null;
+    case 'polyline': case 'path': case 'leader': return poly(pts, false);
+    case 'rect': { const bb = bbox(pts); return poly([{ x: bb.x1, y: bb.y1 }, { x: bb.x2, y: bb.y1 }, { x: bb.x2, y: bb.y2 }, { x: bb.x1, y: bb.y2 }], true); }
+    case 'polygon': case 'hatch': return poly(pts, true);
+    case 'arc': {
+      const c = pts[0]!, r = pts[1]?.x || 0, a1p = pts[2], a2p = pts[3];
+      if (!a1p || !a2p || !r) return null;
+      const a1 = Math.atan2(a1p.y - c.y, a1p.x - c.x); let d = Math.atan2(a2p.y - c.y, a2p.x - c.x) - a1;
+      while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+      const seg: { x: number; y: number }[] = [];
+      for (let i = 0; i <= 24; i++) { const a = a1 + d * (i / 24); seg.push({ x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) }); }
+      return poly(seg, false);
+    }
+    case 'angular': {
+      const v = pts[0]!, a = pts[1], b = pts[2];
+      if (!a || !b) return null;
+      const r = Math.min(Math.hypot(a.x - v.x, a.y - v.y), Math.hypot(b.x - v.x, b.y - v.y)) * 0.55 || 100;
+      const a1 = Math.atan2(a.y - v.y, a.x - v.x); let d = Math.atan2(b.y - v.y, b.x - v.x) - a1;
+      while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+      const arc: { x: number; y: number }[] = [];
+      for (let i = 0; i <= 16; i++) { const t = a1 + d * (i / 16); arc.push({ x: v.x + r * Math.cos(t), y: v.y + r * Math.sin(t) }); }
+      return `${poly([v, a], false)} ${poly([v, b], false)} ${poly(arc, false)}`;
+    }
+    case 'dimension': return pts.length >= 2 ? poly([pts[0]!, pts[1]!], false) : null;
+    default: return null; // circle/ellipse/text handled by caller
+  }
+}
+
+function pdfSafeText(t: string): string {
+  return t.replace(/↑|→/g, '->').replace(/↓|←/g, '<-').replace(/↔/g, '<->')
+    .replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/…/g, '...')
+    .split('').map(ch => ch.codePointAt(0)! <= 255 ? ch : '?').join('');
+}
+
+async function buildSheetPdfVector(project: ArqoraProject, page: SheetPage, institutions: Institution[] = [], scaleMode: 'auto' | 'true' = 'auto'): Promise<Blob> {
+  const { PDFDocument, StandardFonts, rgb, degrees } = await import('pdf-lib');
+  const ptMm = 72 / 25.4;
+  const pageWpt = page.widthMm * ptMm, pageHpt = page.heightMm * ptMm;
+  const vb = sheetViewBoxFor(project, page, scaleMode).split(' ').map(Number);
+  const [vx, vy, vw, vh] = [vb[0] || 0, vb[1] || 0, vb[2] || page.widthMm, vb[3] || page.heightMm];
+  const margin = page.marginMm;
+  const tbMm = Math.max(36, Math.min(64, page.heightMm * 0.18));
+  const drawWMm = page.widthMm - margin * 2, drawHMm = page.heightMm - margin * 2 - tbMm;
+  const sc = Math.min(drawWMm / vw, drawHMm / vh); // paper mm per world unit
+  const offX = (drawWMm - vw * sc) / 2, offY = (drawHMm - vh * sc) / 2;
+  const T = (x: number, y: number): Pt2 => {
+    const mmX = margin + offX + (x - vx) * sc;
+    const mmY = margin + offY + (y - vy) * sc;
+    return [mmX * ptMm, pageHpt - mmY * ptMm];
+  };
+  const ptPerWorld = sc * ptMm;
+  const hexRgb = (hex: string, fb = '#111827') => {
+    let h = hex.startsWith('#') ? hex.slice(1) : hex;
+    if (h.length === 3) h = h.split('').map(c => c + c).join('');
+    if (!/^[0-9a-fA-F]{6}$/.test(h)) h = fb.slice(1);
+    const n = parseInt(h, 16);
+    return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+  };
+  const strokeCol = (s: ArqoraProject['shapes'][number]) => hexRgb(s.stroke.startsWith('#') ? s.stroke : '#111827');
+  const dashArr = (dash: string): number[] | undefined => {
+    const nums = (dash || '').trim().split(/\s+/).filter(Boolean).map(Number).filter(n => isFinite(n) && n > 0);
+    return nums.length ? nums.map(n => n * ptPerWorld) : undefined;
+  };
+  const fillCol = (s: ArqoraProject['shapes'][number]) => {
+    if (s.fill === 'gradient') return hexRgb(s.gradFrom || '#f59e0b');
+    if (s.fill && s.fill.startsWith('#')) return hexRgb(s.fill);
+    if (s.fill && s.fill.startsWith('url(#hatch')) return rgb(0.92, 0.9, 0.86); // pattern approximated as light poché tone in vector mode
+    return undefined;
+  };
+
+  const doc = await PDFDocument.create();
+  doc.setTitle(`${project.name} — ${page.name}`);
+  doc.setCreator('ARQORA');
+  const pg = doc.addPage([pageWpt, pageHpt]);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const shapes = sheetShapesForPage(project, page);
+
+  for (const s of shapes) {
+    const bw = Math.max(0.25, s.strokeWidthMm * ptPerWorld);
+    const baseOpts = { borderColor: strokeCol(s), borderWidth: bw, borderOpacity: s.opacity, opacity: s.opacity, borderDashArray: dashArr(s.dash) } as any;
+    try {
+      if (s.kind === 'circle') {
+        const c = s.points[0]!, r = (s.points[1]?.x || 0) * ptPerWorld;
+        const [cx, cy] = T(c.x, c.y);
+        const fc = fillCol(s);
+        pg.drawCircle({ x: cx, y: cy, size: r, ...baseOpts, ...(fc ? { color: fc, opacity: s.fillOpacity } : {}) });
+        continue;
+      }
+      if (s.kind === 'ellipse') {
+        const bb = bbox(s.points); const [cx, cy] = T((bb.x1 + bb.x2) / 2, (bb.y1 + bb.y2) / 2);
+        const fc = fillCol(s);
+        pg.drawEllipse({ x: cx, y: cy, xScale: Math.abs(bb.x2 - bb.x1) / 2 * ptPerWorld, yScale: Math.abs(bb.y2 - bb.y1) / 2 * ptPerWorld, ...baseOpts, ...(fc ? { color: fc, opacity: s.fillOpacity } : {}) });
+        continue;
+      }
+      if (s.kind === 'text') {
+        const p0 = s.points[0]!; if (!p0) continue;
+        const size = Math.max(4, (s.fontSizeMm || 3.5) * ptPerWorld);
+        const lh = (s.lineHeightMm || size * 1.35);
+        const maxChars = s.textBoxWmm ? Math.max(4, Math.floor(s.textBoxWmm / ((s.fontSizeMm || 3.5) * 0.58))) : 10000;
+        const lines = wrapText(s.text || 'Text', maxChars);
+        const anchorX = s.textAlign === 'center' && s.textBoxWmm ? p0.x + s.textBoxWmm / 2 : s.textAlign === 'right' && s.textBoxWmm ? p0.x + s.textBoxWmm : p0.x;
+        lines.forEach((ln, i) => {
+          const [tx0, ty0] = T(anchorX, p0.y + i * (lh / ptPerWorld));
+          const wTxt = font.widthOfTextAtSize(pdfSafeText(ln), size);
+          const tx = s.textAlign === 'center' ? tx0 - wTxt / 2 : s.textAlign === 'right' ? tx0 - wTxt : tx0;
+          pg.drawText(pdfSafeText(ln), { x: tx, y: ty0, size, font, color: strokeCol(s), opacity: s.opacity });
+        });
+        continue;
+      }
+      const path = pdfPathForShape(s, T);
+      if (!path) continue;
+      const fc = fillCol(s);
+      pg.drawSvgPath(path, { ...baseOpts, ...(fc ? { color: fc, opacity: Math.min(s.opacity, s.fillOpacity) } : {}) });
+      if (s.kind === 'dimension' && s.points[1]) {
+        const a = s.points[0]!, b = s.points[1];
+        const [ax, ay] = T(a.x, a.y), [bx, by] = T(b.x, b.y);
+        const size = Math.max(5, (s.fontSizeMm || 3) * ptPerWorld);
+        const label = pdfSafeText(s.text || `${Math.round(Math.hypot(b.x - a.x, b.y - a.y))}`);
+        const wTxt = font.widthOfTextAtSize(label, size);
+        pg.drawText(label, { x: (ax + bx) / 2 - wTxt / 2, y: (ay + by) / 2 + size * 0.7, size, font, color: strokeCol(s) });
+      }
+      if (s.kind === 'angular' && s.points[0] && s.points[1] && s.points[2]) {
+        const v = s.points[0], a = s.points[1], b = s.points[2];
+        const r = Math.min(Math.hypot(a.x - v.x, a.y - v.y), Math.hypot(b.x - v.x, b.y - v.y)) * 0.55 || 100;
+        const a1 = Math.atan2(a.y - v.y, a.x - v.x); let d = Math.atan2(b.y - v.y, b.x - v.x) - a1;
+        while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+        const deg = Math.abs(d * 180 / Math.PI);
+        const [tx0, ty0] = T(v.x + r * 1.45 * Math.cos(a1 + d / 2), v.y + r * 1.45 * Math.sin(a1 + d / 2));
+        const size = Math.max(4, (s.fontSizeMm || 3.5) * ptPerWorld);
+        const label = pdfSafeText(s.text || `${deg.toFixed(0)}°`);
+        pg.drawText(label, { x: tx0 - font.widthOfTextAtSize(label, size) / 2, y: ty0, size, font, color: strokeCol(s) });
+      }
+      if (s.kind === 'leader' && s.points.length) {
+        const last = s.points[s.points.length - 1]!;
+        const [tx0, ty0] = T(last.x, last.y);
+        const size = Math.max(4, (s.fontSizeMm || 3) * ptPerWorld);
+        pg.drawText(pdfSafeText(s.text || ''), { x: tx0 + size, y: ty0, size, font, color: strokeCol(s) });
+      }
+    } catch { /* skip malformed shape, keep exporting the sheet */ }
+  }
+
+  // Placed raster images (the only rasterised content)
+  for (const im of project.images.filter(x => x.pageId === page.id)) {
+    try {
+      let dataUrl = im.knockoutWhite && im.processedDataUrl ? im.processedDataUrl : im.dataUrl;
+      const cr = im.crop || { l: 0, t: 0, r: 0, b: 0 };
+      if ((cr.l > 0 || cr.t > 0 || cr.r > 0 || cr.b > 0) && typeof document !== 'undefined') {
+        const src = await loadHtmlImage(dataUrl);
+        const cc = document.createElement('canvas'); cc.width = Math.max(2, Math.round(src.width * (1 - cr.l - cr.r))); cc.height = Math.max(2, Math.round(src.height * (1 - cr.t - cr.b)));
+        cc.getContext('2d')!.drawImage(src, src.width * cr.l, src.height * cr.t, src.width * (1 - cr.l - cr.r), src.height * (1 - cr.t - cr.b), 0, 0, cc.width, cc.height);
+        dataUrl = cc.toDataURL('image/png');
+      }
+      const bytes = Uint8Array.from(atob(dataUrl.split(',')[1] || ''), c => c.charCodeAt(0));
+      const embedded = dataUrl.includes('image/png') ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+      pg.drawImage(embedded, {
+        x: im.xMm * ptMm, y: pageHpt - (im.yMm + im.hMm) * ptMm,
+        width: im.wMm * ptMm, height: im.hMm * ptMm,
+        opacity: Math.max(0, Math.min(1, im.opacity ?? 1)),
+        ...(im.rotateDeg ? { rotate: degrees(-im.rotateDeg) } : {}),
+      } as any);
+    } catch { /* skip unreadable image */ }
+  }
+
+  // Title-block strip (vector rect + text; logo embedded when present)
+  const tbX = margin * ptMm, tbW = (page.widthMm - margin * 2) * ptMm, tbH = tbMm * ptMm;
+  const tbY = pageHpt - (page.heightMm - margin) * ptMm;
+  pg.drawRectangle({ x: tbX, y: tbY, width: tbW, height: tbH, borderColor: rgb(0.07, 0.07, 0.09), borderWidth: Math.max(1, 0.5 * ptMm), color: rgb(1, 1, 1) });
+  const inst = institutions.find(i => i.id === project.institutionId);
+  if (inst?.logoDataUrl) {
+    try {
+      const lb = Uint8Array.from(atob(inst.logoDataUrl.split(',')[1] || ''), c => c.charCodeAt(0));
+      const lembed = inst.logoDataUrl.includes('image/png') ? await doc.embedPng(lb) : await doc.embedJpg(lb);
+      const lh = 11 * ptMm, lw = lh * (lembed.width / Math.max(1, lembed.height));
+      pg.drawImage(lembed, { x: tbX + 3 * ptMm, y: tbY + tbH - lh - 2 * ptMm, width: Math.min(lw, 40 * ptMm), height: lh });
+    } catch {}
+  }
+  const all = titleBlockLines(project, institutions);
+  const flat: [string, string][][] = [all.slice(0, 3), all.slice(3, 7), all.slice(7)];
+  const colWs = [0.4, 0.3, 0.3];
+  let cxp = tbX;
+  const wrapW = (text: string, maxW: number, fnt: any, size: number): string[] => {
+    const words = pdfSafeText(text).split(/\s+/).filter(Boolean); const lines: string[] = []; let cur = '';
+    for (const w of words) { const t = cur ? cur + ' ' + w : w; if (fnt.widthOfTextAtSize(t, size) > maxW && cur) { lines.push(cur); cur = w; } else cur = t; }
+    if (cur) lines.push(cur); return lines.length ? lines : [''];
+  };
+  flat.forEach((col, ci) => {
+    const wpx = tbW * colWs[ci]!;
+    let yTop = tbY + tbH - 4 * ptMm;
+    for (const [label, value] of col) {
+      const ls = 2.4 * ptMm, vs = 3 * ptMm;
+      for (const ln of wrapW(label, wpx - 4 * ptMm, font, ls)) { yTop -= ls * 1.15; if (yTop < tbY + 2 * ptMm) break; pg.drawText(ln, { x: cxp + 2 * ptMm, y: yTop, size: ls, font, color: rgb(0.42, 0.42, 0.45) }); }
+      for (const ln of wrapW(value, wpx - 4 * ptMm, fontBold, vs)) { yTop -= vs * 1.2; if (yTop < tbY + 2 * ptMm) break; pg.drawText(ln, { x: cxp + 2 * ptMm, y: yTop, size: vs, font: fontBold, color: rgb(0.07, 0.07, 0.09) }); }
+      yTop -= 1.2 * ptMm;
+    }
+    cxp += wpx;
+  });
+
+  const bytes = await doc.save();
+  return new Blob([bytes as BlobPart], { type: 'application/pdf' });
+}
+
+/** Direct PDF: true vectors first, 300-DPI canvas composite as automatic fallback. */
+export async function buildSheetPdf(project: ArqoraProject, page: SheetPage, institutions: Institution[] = [], scaleMode: 'auto' | 'true' = 'auto'): Promise<Blob> {
+  try { return await buildSheetPdfVector(project, page, institutions, scaleMode); }
+  catch { return buildSheetPdfCanvas(project, page, institutions, scaleMode); }
 }

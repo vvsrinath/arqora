@@ -623,9 +623,11 @@ describe('wall punch openings + direct pdf + autosave safety (3.7)',()=>{
     await expect(loadBackupProjects()).resolves.toEqual([]);
     await expect(findRecoveredProjects([])).resolves.toEqual([]);
   });
-  it('direct PDF builder fails clearly where canvas is unavailable (jsdom)',async()=>{
+  it('direct PDF builder no longer needs canvas (v4 vector path works headless)',async()=>{
     const p=newProject('PDF'); p.shapes=[mk2({points:[{x:0,y:0},{x:100,y:0}]})];
-    await expect(buildSheetPdf(p,p.pages[0]!)).rejects.toThrow(/canvas/i);
+    const blob=await buildSheetPdf(p,p.pages[0]!);
+    const head=String.fromCharCode(...new Uint8Array(await blob.arrayBuffer()).slice(0,5));
+    expect(head).toBe('%PDF-');
   });
 });
 
@@ -706,5 +708,46 @@ describe('v3.10 batch naming + preset QR payload',()=>{
     const data=await QR.toDataURL(url,{width:560,margin:2});
     expect(data.startsWith('data:image/png;base64,')).toBe(true);
     expect(data.length).toBeGreaterThan(1000);
+  });
+});
+
+import { pdfPathForShape, buildSheetPdf } from '../src/core/storage/arch';
+describe('v4 vector PDF (pdf-lib primitives)',()=>{
+  const T=(x:number,y:number):[number,number]=>[x*2, 1000-y*2];
+  it('path data for line/polyline/rect/polygon/arc/angular/dimension; null for circle/text',()=>{
+    expect(pdfPathForShape(mk2({kind:'line',points:[{x:0,y:0},{x:100,y:50}]}) as any,T)).toBe('M 0.00 1000.00 L 200.00 900.00');
+    expect(pdfPathForShape(mk2({kind:'rect',points:[{x:0,y:0},{x:50,y:30}]}) as any,T)).toContain('Z');
+    expect(pdfPathForShape(mk2({kind:'polygon',points:[{x:0,y:0},{x:10,y:0},{x:10,y:10}]}) as any,T)).toContain('Z');
+    expect(pdfPathForShape(mk2({kind:'arc',points:[{x:0,y:0},{x:100,y:0},{x:100,y:0},{x:0,y:-100}]}) as any,T)).toContain('M');
+    const ang=pdfPathForShape(mk2({kind:'angular',points:[{x:0,y:0},{x:100,y:0},{x:0,y:100}]}) as any,T);
+    expect(ang).toBeTruthy(); expect((ang!.match(/M /g)||[]).length).toBeGreaterThanOrEqual(3);
+    expect(pdfPathForShape(mk2({kind:'circle',points:[{x:0,y:0},{x:10,y:0}]}) as any,T)).toBeNull();
+    expect(pdfPathForShape(mk2({kind:'text',points:[{x:0,y:0}]}) as any,T)).toBeNull();
+  });
+  it('buildSheetPdf emits a loadable PDF with exact A3 MediaBox and vector content (no canvas)',async()=>{
+    const p=newProject('VecPDF');
+    p.shapes=[
+      mk2({kind:'rect',name:'Room',points:[{x:0,y:0},{x:3000,y:2000}],stroke:'#111827'}) as any,
+      mk2({kind:'line',name:'L',points:[{x:0,y:0},{x:3000,y:2000}]}) as any,
+      mk2({kind:'circle',name:'C',points:[{x:1500,y:1000},{x:400,y:0}]}) as any,
+      mk2({kind:'text',name:'T',text:'Living Room',points:[{x:1200,y:900},{x:1800,y:900}],fontSizeMm:120}) as any,
+      mk2({kind:'dimension',name:'D',points:[{x:0,y:2200},{x:3000,y:2200}],text:'3000'}) as any,
+    ];
+    const blob=await buildSheetPdf(p,p.pages[0]!);
+    const bytes=new Uint8Array(await blob.arrayBuffer());
+    expect(String.fromCharCode(...bytes.slice(0,5))).toBe('%PDF-');
+    expect(bytes.length).toBeGreaterThan(1200);
+    const { PDFDocument } = await import('pdf-lib');
+    const doc=await PDFDocument.load(bytes);
+    expect(doc.getPageCount()).toBe(1);
+    const { width, height } = doc.getPage(0).getSize();
+    expect(Math.round(width*25.4/72)).toBe(420); expect(Math.round(height*25.4/72)).toBe(297);
+    // vector content present once object streams are inflated (not a full-page raster)
+    const { inflateSync } = await import('zlib');
+    const buf=Buffer.from(bytes); let inflated='';
+    let idx=0; while(true){ const a=buf.indexOf('stream',idx); if(a<0) break; const b=buf.indexOf('endstream',a); if(b<0) break; let st=a+6; if(buf[st]===13) st++; if(buf[st]===10) st++; let en=b; while(en>st&&(buf[en-1]===10||buf[en-1]===13)) en--; try{ inflated+=inflateSync(buf.subarray(st,en)).toString('latin1'); }catch{} idx=b+9; }
+    expect(inflated).toContain('Helvetica');
+    expect(inflated).toMatch(/[0-9.]+ [0-9.]+ m/); // path moveto operators = real vectors, not a full-page raster
+    expect(bytes.length).toBeLessThan(300000); // tiny vs a 300-DPI A3 raster
   });
 });
