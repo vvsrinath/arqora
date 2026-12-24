@@ -45,16 +45,37 @@ function readPacked(ex: KernelExports, packed: bigint): Vec[] {
   const arr = new Float32Array(ex.memory.buffer.slice(ptr, ptr + len));
   ex.dealloc(ptr, len);
   const pts: Vec[] = [];
-  for (let i = 0; i + 1 < arr.length; i += 2) pts.push({ x: arr[i], y: arr[i + 1] });
+  for (let i = 0; i + 1 < arr.length; i += 2) pts.push({ x: arr[i]!, y: arr[i + 1]! });
   return pts;
 }
 function readF64(bits: bigint): number {
   const b = new ArrayBuffer(8); new DataView(b).setBigUint64(0, bits, true);
   return new DataView(b).getFloat64(0, true);
 }
-/** Douglas–Peucker simplification in Rust/WASM. Returns null if unavailable (caller falls back to TS). */
+let computeWorker: Worker | null = null;
+async function workerCall<T>(msg: any, transfer: ArrayBuffer[]): Promise<T | null> {
+  try {
+    if (!computeWorker) computeWorker = new Worker(new URL('../../workers/compute.worker.ts', import.meta.url), { type: 'module' });
+    return await new Promise<T | null>((resolve) => {
+      const timer = setTimeout(() => resolve(null), 10000);
+      const onMsg = (e: MessageEvent) => { clearTimeout(timer); computeWorker?.removeEventListener('message', onMsg); resolve(e.data?.error ? null : e.data); };
+      computeWorker!.addEventListener('message', onMsg);
+      computeWorker!.postMessage(msg, transfer);
+    });
+  } catch { return null; }
+}
+/** Douglas–Peucker simplification in Rust/WASM (worker first, then main-thread WASM). Null → TS fallback. */
 export async function simplifyPointsWasm(pts: Vec[], eps: number): Promise<Vec[] | null> {
-  const ex = await loadKernel(); if (!ex || pts.length < 3) return null;
+  if (pts.length < 3) return null;
+  // Worker path (transferable, main thread stays smooth on 2 GB phones)
+  try {
+    const f32 = new Float32Array(pts.length * 2);
+    pts.forEach((pt, i) => { f32[i * 2] = pt.x; f32[i * 2 + 1] = pt.y; });
+    const copy = f32.buffer.slice(0);
+    const r = await workerCall<{ buf: ArrayBuffer }>({ type: 'simplify', buf: copy, eps }, [copy]);
+    if (r?.buf) { const arr = new Float32Array(r.buf); const out: Vec[] = []; for (let i = 0; i + 1 < arr.length; i += 2) out.push({ x: arr[i]!, y: arr[i + 1]! }); if (out.length >= 2) return out; }
+  } catch {}
+  const ex = await loadKernel(); if (!ex) return null;
   const inp = writePts(ex, pts);
   try { return readPacked(ex, ex.simplify(inp.ptr, inp.bytes, eps)); }
   finally { ex.dealloc(inp.ptr, inp.bytes); }

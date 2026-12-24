@@ -20,11 +20,11 @@ export function tracedRoomDims(shapes: {kind:string;name:string;points:{x:number
     // rect -> corners
     let corners = pts;
     if (sh.kind === 'rect') { const xs = pts.map(q => q.x), ys = pts.map(q => q.y); const x1 = Math.min(...xs), x2 = Math.max(...xs), y1 = Math.min(...ys), y2 = Math.max(...ys); corners = [{x:x1,y:y1},{x:x2,y:y1},{x:x2,y:y2},{x:x1,y:y2}]; }
-    let area2 = 0; for (let i = 0; i < corners.length; i++) { const a = corners[i], b = corners[(i + 1) % corners.length]; area2 += a.x * b.y - b.x * a.y; }
+    let area2 = 0; for (let i = 0; i < corners.length; i++) { const a = corners[i]!, b = corners[(i + 1) % corners.length]!; area2 += a.x * b.y - b.x * a.y; }
     const areaPaperMm2 = Math.abs(area2 / 2);
-    let longest = 0, edge: RoomDim['edge'] = [corners[0], corners[1] || corners[0]];
+    let longest = 0, edge: RoomDim['edge'] = [corners[0]!, corners[1]! || corners[0]!];
     const n = sh.kind === 'rect' || sh.kind === 'polygon' ? corners.length : corners.length - 1;
-    for (let i = 0; i < n; i++) { const a = corners[i], b = corners[(i + 1) % corners.length]; const d = Math.hypot(b.x - a.x, b.y - a.y); if (d > longest) { longest = d; edge = [a, b]; } }
+    for (let i = 0; i < n; i++) { const a = corners[i]!, b = corners[(i + 1) % corners.length]!; const d = Math.hypot(b.x - a.x, b.y - a.y); if (d > longest) { longest = d; edge = [a, b]; } }
     const cen = corners.reduce((acc, q) => ({ x: acc.x + q.x / corners.length, y: acc.y + q.y / corners.length }), { x: 0, y: 0 });
     out.push({ name: sh.name, longestM: (longest * factor) / 1000, areaM2: (areaPaperMm2 * factor * factor) / 1e6, centroid: cen, edge });
   }
@@ -66,7 +66,7 @@ export default function TraceStudio({project, update, notify}:Props){
         const page = await pdf.getPage(1);
         const perf0 = getPerfSettings();
         const base = page.getViewport({ scale: 1 });
-        const sc = Math.min(perf0.maxImageDim / Math.max(base.width, base.height), 2);
+        const sc = Math.min(((300/72)) * (perf0.light? 0.45: 0.75), (perf0.light? perf0.maxImageDim*2: 2600) / Math.max(base.width, base.height), 3.2);
         const vp = page.getViewport({ scale: sc });
         const pc = document.createElement('canvas'); pc.width = Math.round(vp.width); pc.height = Math.round(vp.height);
         await page.render({ canvasContext: pc.getContext('2d')!, viewport: vp }).promise;
@@ -81,7 +81,7 @@ export default function TraceStudio({project, update, notify}:Props){
 
   const warpCanvas=(): {canvas:HTMLCanvasElement; w:number; h:number} | null =>{
     if(!img||!corners) return null;
-    const [sw,sh]=SHEETS[sheet]; const scale=2; // px per mm in target (preview res)
+    const [sw,sh]=SHEETS[sheet]!; const scale=2; // px per mm in target (preview res)
     const tw=sw*scale, th=sh*scale;
     const hM=homography([{x:0,y:0},{x:tw,y:0},{x:tw,y:th},{x:0,y:th}], corners); // destination(swatch) -> source image? We need dst->src mapping for sampling
     if(!hM) return null;
@@ -96,13 +96,13 @@ export default function TraceStudio({project, update, notify}:Props){
     const out=ctx.createImageData(tw,th);
     for(let y=0;y<th;y++) for(let x=0;x<tw;x++){
       const s=applyH(inv,{x,y}); const sx=Math.round(s.x), sy=Math.round(s.y); const oi=(y*tw+x)*4;
-      if(sx>=0&&sy>=0&&sx<img.width&&sy<img.height){ const si=(sy*img.width+sx)*4; out.data[oi]=srcData.data[si]; out.data[oi+1]=srcData.data[si+1]; out.data[oi+2]=srcData.data[si+2]; out.data[oi+3]=255; }
+      if(sx>=0&&sy>=0&&sx<img.width&&sy<img.height){ const si=(sy*img.width+sx)*4; out.data[oi]=srcData.data[si]!; out.data[oi+1]=srcData.data[si+1]!; out.data[oi+2]=srcData.data[si+2]!; out.data[oi+3]=255; }
       else { out.data[oi]=255; out.data[oi+1]=255; out.data[oi+2]=255; out.data[oi+3]=255; }
     }
     ctx.putImageData(out,0,0); return {canvas:c,w:tw,h:th};
   };
   function invert3(h:number[]):number[]|null{
-    const [a,b,c,d,e,f,g,hh,i]=h; const A=e*i-f*hh, B=-(d*i-f*g), C=d*hh-e*g; const det=a*A+b*B+c*C; if(Math.abs(det)<1e-12) return null;
+    const [a=0,b=0,c=0,d=0,e=0,f=0,g=0,hh=0,i=0]=h; const A=e*i-f*hh, B=-(d*i-f*g), C=d*hh-e*g; const det=a*A+b*B+c*C; if(Math.abs(det)<1e-12) return null;
     return [A/det, (-(b*i-c*hh))/det, (b*f-c*e)/det, B/det, (a*i-c*g)/det, (-(a*f-c*d))/det, C/det, (-(a*hh-b*g))/det, (a*e-b*d)/det];
   }
 
@@ -113,7 +113,7 @@ export default function TraceStudio({project, update, notify}:Props){
       const pdfjs:any = await import('pdfjs-dist'); pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
       const pdf = await pdfjs.getDocument({ data: new Uint8Array(pdfBufRef.current.slice(0)) }).promise;
       const page = await pdf.getPage(np); const perf0=getPerfSettings(); const base=page.getViewport({scale:1});
-      const sc=Math.min(perf0.maxImageDim/Math.max(base.width,base.height),2); const vp=page.getViewport({scale:sc});
+      const sc=Math.min((300/72)*(perf0.light?0.45:0.75),(perf0.light?perf0.maxImageDim*2:2600)/Math.max(base.width,base.height),3.2); const vp=page.getViewport({scale:sc});
       const pc=document.createElement('canvas'); pc.width=Math.round(vp.width); pc.height=Math.round(vp.height);
       await page.render({canvasContext: pc.getContext('2d')!, viewport: vp}).promise;
       const im=await loadImg(pc.toDataURL('image/png'));
@@ -127,7 +127,7 @@ export default function TraceStudio({project, update, notify}:Props){
       const timer=setTimeout(()=>{ worker.terminate(); reject(new Error('worker timeout')); },30000);
       worker.onmessage=(ev:MessageEvent)=>{ clearTimeout(timer); worker.terminate(); if(ev.data?.error) reject(new Error(cancelledRef.current?'__cancelled__':ev.data.error)); else resolve(ev.data); };
       worker.onerror=(ev:any)=>{ clearTimeout(timer); worker.terminate(); reject(new Error(cancelledRef.current?'__cancelled__':String(ev.message||'worker error'))); };
-      const transfers=keys.map(k=>msg[k]).filter(Boolean);
+      const transfers=keys.map(k=>msg[k]!).filter(Boolean);
       worker.postMessage(msg, transfers);
     });
   };
@@ -142,25 +142,25 @@ export default function TraceStudio({project, update, notify}:Props){
       notify('Stitching photos on your device… keep overlaps generous (about 1/3 of each photo).');
       const imgs: HTMLImageElement[] = [];
       for(const f of files.slice(0,6)){ const u=await downscaleImageFile(f, getPerfSettings().maxImageDim); imgs.push(await loadImg(u)); }
-      let current: HTMLImageElement = imgs[0];
+      let current: HTMLImageElement = imgs[0]!;
       for(let k=1;k<imgs.length;k++){
-        const ga=grayOfImage(current), gb=grayOfImage(imgs[k]);
+        const ga=grayOfImage(current), gb=grayOfImage(imgs[k]!);
         if(!ga||!gb) return notify('Could not read one of the photos for stitching.');
         const {overlap, error} = findOverlapOffset(ga.gray,ga.w,ga.h,gb.gray,gb.w,gb.h, stitchAxis);
         if(!overlap || error>60) return notify(`Photos ${k} and ${k+1} did not align confidently (error ${error.toFixed(0)}). Retake with more overlap and the same orientation, aligned to a straight edge.`);
         const scaleF = current.width/ga.w;
         const ovFull = Math.round(overlap*scaleF);
         const out=document.createElement('canvas');
-        if(stitchAxis==='h'){ out.width=current.width+imgs[k].width-ovFull; out.height=Math.max(current.height,imgs[k].height); }
-        else { out.height=current.height+imgs[k].height-ovFull; out.width=Math.max(current.width,imgs[k].width); }
+        if(stitchAxis==='h'){ out.width=current.width+imgs[k]!.width-ovFull; out.height=Math.max(current.height,imgs[k]!.height); }
+        else { out.height=current.height+imgs[k]!.height-ovFull; out.width=Math.max(current.width,imgs[k]!.width); }
         const ctx=out.getContext('2d')!; ctx.fillStyle='#fff'; ctx.fillRect(0,0,out.width,out.height);
         ctx.drawImage(current,0,0);
         const bx = stitchAxis==='h'? current.width-ovFull:0, by = stitchAxis==='v'? current.height-ovFull:0;
         // feathered second image: draw with gradient alpha across overlap
         ctx.save(); ctx.beginPath();
-        if(stitchAxis==='h'){ ctx.rect(bx,0,imgs[k].width,imgs[k].height); const g=ctx.createLinearGradient(bx,0,bx+ovFull,0); g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,1)'); ctx.fillStyle=g; ctx.fillRect(bx,0,ovFull,out.height); }
-        else { ctx.rect(0,by,imgs[k].width,imgs[k].height); const g=ctx.createLinearGradient(0,by,0,by+ovFull); g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,1)'); ctx.fillStyle=g; ctx.fillRect(0,by,out.width,ovFull); }
-        ctx.clip(); ctx.globalCompositeOperation='copy'; ctx.drawImage(imgs[k],bx,by); ctx.restore();
+        if(stitchAxis==='h'){ ctx.rect(bx,0,imgs[k]!.width,imgs[k]!.height); const g=ctx.createLinearGradient(bx,0,bx+ovFull,0); g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,1)'); ctx.fillStyle=g; ctx.fillRect(bx,0,ovFull,out.height); }
+        else { ctx.rect(0,by,imgs[k]!.width,imgs[k]!.height); const g=ctx.createLinearGradient(0,by,0,by+ovFull); g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,'rgba(0,0,0,1)'); ctx.fillStyle=g; ctx.fillRect(0,by,out.width,ovFull); }
+        ctx.clip(); ctx.globalCompositeOperation='copy'; ctx.drawImage(imgs[k]!,bx,by); ctx.restore();
         // second pass: opaque part beyond overlap (clip trick above fades only overlap; 'copy' with alpha gradient already blends)
         current = await loadImg(out.toDataURL('image/png'));
       }
@@ -175,7 +175,7 @@ export default function TraceStudio({project, update, notify}:Props){
     setTimeout(async()=>{
       const {canvas:c,w,h}=warped; const ctx=c.getContext('2d')!; const data=ctx.getImageData(0,0,w,h);
       const gray=new Uint8ClampedArray(w*h);
-      for(let i=0;i<w*h;i++) gray[i]=0.299*data.data[i*4]+0.587*data.data[i*4+1]+0.114*data.data[i*4+2];
+      for(let i=0;i<w*h;i++) gray[i]=0.299*data.data[i*4]!+0.587*data.data[i*4+1]!+0.114*data.data[i*4+2]!;
       let bin:Uint8ClampedArray|null=null;
       try{ const grayCopy=new Uint8ClampedArray(gray).buffer; const r=await workerCall<{bin:ArrayBuffer}>({type:'clean',gray:grayCopy,w,h,method,threshold},['gray']); bin=new Uint8ClampedArray(r.bin); }
       catch(e:any){ if(cancelledRef.current||e?.message==='__cancelled__'){ setBusy(0); notify('Cancelled — your photo is untouched.'); return; } bin=null; }
@@ -183,12 +183,12 @@ export default function TraceStudio({project, update, notify}:Props){
         const enhanced=(await enhanceWasm(gray,w,h,1.35,0)) || enhanceGray(gray,w,h,1.35,0);
         if(method==='sauvola'){ bin=(await sauvolaWasm(enhanced,w,h,0.22,31)) || sauvola(enhanced,w,h,0.22,31); }
         else if(method==='bradley'){ bin=(await bradleyWasm(enhanced,w,h,0.18)) || bradley(enhanced,w,h,0.18); }
-        else { bin=new Uint8ClampedArray(w*h); for(let i=0;i<w*h;i++) bin[i]=enhanced[i]<threshold?0:255; }
+        else { bin=new Uint8ClampedArray(w*h); for(let i=0;i<w*h;i++) bin[i]=enhanced[i]!<threshold?0:255; }
         bin=(await denoiseWasm(bin,w,h,5)) || denoise(bin,w,h,5);
       }
       setBinary({data:new Uint8ClampedArray(bin),w,h});
       const out=document.createElement('canvas'); out.width=w; out.height=h; const octx=out.getContext('2d')!; const idata=octx.createImageData(w,h);
-      for(let i=0;i<w*h;i++){ const v=bin[i]; idata.data[i*4]=v; idata.data[i*4+1]=v; idata.data[i*4+2]=v; idata.data[i*4+3]=255; }
+      for(let i=0;i<w*h;i++){ const v=bin[i]!; idata.data[i*4]=v; idata.data[i*4+1]=v; idata.data[i*4+2]=v; idata.data[i*4+3]=255; }
       octx.putImageData(idata,0,0); setCleanedUrl(out.toDataURL('image/png'));
       setBusy(0); notify('Image cleaned. Faint pencil lines: try Sauvola first, lower Manual threshold if lines vanish.');
     },30);
@@ -199,7 +199,7 @@ export default function TraceStudio({project, update, notify}:Props){
     if(!binary) return notify('Clean the image first (Step 3).');
     setBusy(60);
     setTimeout(async()=>{
-      const {data:bin,w,h}=binary; const [sw,sh]=SHEETS[sheet];
+      const {data:bin,w,h}=binary; const [sw,sh]=SHEETS[sheet]!;
       const pxPerMmX=w/sw, pxPerMmY=h/sh;
       const toMm=(p:Vec):Vec=>({x:p.x/pxPerMmX, y:p.y/pxPerMmY});
       let newShapes:any[]=[];
@@ -266,7 +266,7 @@ export default function TraceStudio({project, update, notify}:Props){
           <span className="muted">{imgName||'No image yet'} {img?`· ${img.width}×${img.height}px`:''}</span>
           {pdfPages>1 && <span className="row" style={{marginLeft:8}}><button className="btn small secondary" onClick={()=>renderPdfPage(pdfPage-1)} disabled={pdfPage<=1}>‹ Prev page</button><span className="chip">Page {pdfPage} / {pdfPages}</span><button className="btn small secondary" onClick={()=>renderPdfPage(pdfPage+1)} disabled={pdfPage>=pdfPages}>Next page ›</button></span>}
         </div>
-        <p className="muted small" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault(); const f=e.dataTransfer.files[0]; if(f) loadFile(f);}}>Tip: you can also drag &amp; drop an image onto the preview below. PDF: page 1 is imported and rendered on your device (pdf.js loads on demand).</p>
+        <p className="muted small" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault(); const f=e.dataTransfer.files[0]!; if(f) loadFile(f);}}>Tip: you can also drag &amp; drop an image onto the preview below. PDF: page 1 is imported and rendered on your device (pdf.js loads on demand).</p>
       </div>
 
       {img && quality && <div className="card" style={{marginBottom:14}} role="status" aria-label="Photo quality">
@@ -283,7 +283,7 @@ export default function TraceStudio({project, update, notify}:Props){
           }}>Generate demo sketch</button>}
           {img && (
             <div ref={wrapRef} onPointerMove={onWrapMove} onPointerUp={onWrapUp} onPointerLeave={onWrapUp}
-              onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault(); const f=e.dataTransfer.files[0]; if(f) loadFile(f);}}
+              onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault(); const f=e.dataTransfer.files[0]!; if(f) loadFile(f);}}
               style={{position:'relative',userSelect:'none',touchAction:'none',borderRadius:10,overflow:'hidden',border:'1px solid var(--border)'}} aria-label="Perspective correction preview">
               <img src={img.src} alt="Uploaded drawing" style={{width:'100%',display:'block'}} draggable={false}/>
               {corners && <svg viewBox={`0 0 ${img.width} ${img.height}`} style={{position:'absolute',inset:0,width:'100%',height:'100%'}} preserveAspectRatio="none" aria-hidden>
@@ -322,7 +322,7 @@ export default function TraceStudio({project, update, notify}:Props){
               <button className={`btn small ${mode==='filled'?'':'secondary'}`} onClick={()=>setMode('filled')} aria-pressed={mode==='filled'}>Filled poché<br/><span className="small">walls / solid areas</span></button>
             </div>
             <button className="btn btn-primary-cta" onClick={runTrace} disabled={!binary||!!busy}>Generate editable vectors</button>
-            {generatedIds.length>0 && <><span className="muted small"> {generatedIds.length} shapes in project.</span> <button className="btn small secondary" onClick={()=>{ const shapes=project.shapes.filter(x=>generatedIds.includes(x.id)); const [sw2,sh2]=SHEETS[sheet]; const body=shapes.map(x=>shapeToSvg(x)).join(''); const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sw2} ${sh2}" width="${sw2}mm" height="${sh2}mm">${body}</svg>`; const b=new Blob([svg],{type:'image/svg+xml'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='arcora-trace.svg'; a.click(); notify('Traced SVG downloaded — editable vectors, not a photo.'); }}>Export traced SVG</button> <button className="btn small danger" onClick={deleteTrace}>Remove trace batch</button></>}
+            {generatedIds.length>0 && <><span className="muted small"> {generatedIds.length} shapes in project.</span> <button className="btn small secondary" onClick={()=>{ const shapes=project.shapes.filter(x=>generatedIds.includes(x.id)); const [sw2,sh2]=SHEETS[sheet]!; const body=shapes.map(x=>shapeToSvg(x)).join(''); const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sw2} ${sh2}" width="${sw2}mm" height="${sh2}mm">${body}</svg>`; const b=new Blob([svg],{type:'image/svg+xml'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='arcora-trace.svg'; a.click(); notify('Traced SVG downloaded — editable vectors, not a photo.'); }}>Export traced SVG</button> <button className="btn small danger" onClick={deleteTrace}>Remove trace batch</button></>}
             <p className="muted small">Centreline uses Zhang–Suen thinning + path reconstruction. Filled uses boundary contour tracing. Different algorithms, as specified. Edit nodes in Draw afterwards.</p>
           </div>
         </div>
@@ -350,13 +350,13 @@ export default function TraceStudio({project, update, notify}:Props){
             <div style={{marginTop:8}}><button className="btn small" onClick={()=>{
               const pool = generatedIds.length? project.shapes.filter(x=>generatedIds.includes(x.id)) : project.shapes.filter(x=>x.kind==='rect'||x.kind==='polygon');
               if(!pool.length){ notify('Trace a sketch first (Step 4) so there are rooms to measure.'); return; }
-              const [swMm] = SHEETS[sheet];
-              const factor = project.calibration ? 1000/(swMm*project.calibration.pxPerMm) : (parseInt((project.scale||'1:50').split(':')[1]||'50',10)||50);
+              const [swMm] = SHEETS[sheet]!;
+              const factor = project.calibration ? 1000/(swMm*project.calibration.pxPerMm) : (parseInt((project.scale||'1:50').split(':')[1]!||'50',10)||50);
               const rooms = tracedRoomDims(pool, factor);
               if(!rooms.length){ notify('No closed rooms found in the traced shapes.'); return; }
               const newShapes:any[] = [];
               for(const r of rooms){
-                newShapes.push(makeShape({kind:'dimension',layerId:'dimensions',name:'Wall '+r.name,points:[r.edge[0],r.edge[1]],text:r.longestM.toFixed(2)+' m',stroke:'#b45309'}));
+                newShapes.push(makeShape({kind:'dimension',layerId:'dimensions',name:'Wall '+r.name,points:[r.edge[0]!,r.edge[1]!],text:r.longestM.toFixed(2)+' m',stroke:'#b45309'}));
                 newShapes.push(makeShape({kind:'text',layerId:'text',name:r.name+' area',points:[r.centroid,{x:r.centroid.x+300,y:r.centroid.y}],text:r.areaM2.toFixed(1)+' m²',fontSizeMm:60,stroke:'#111827'}));
               }
               update(pr=>({...pr,shapes:[...pr.shapes,...newShapes]}));

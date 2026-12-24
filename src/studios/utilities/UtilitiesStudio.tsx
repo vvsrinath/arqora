@@ -52,8 +52,8 @@ export default function UtilitiesStudio({project, update, notify}:Props){
   const [compKB,setCompKB]=useState(0);
   const [fitIn,setFitIn]=useState({w:15,h:10,views:3,sheet:'A1',margin:10,tbH:35});
   const fitDims: Record<string,[number,number]> = { A0:[841,1189], A1:[594,841], A2:[420,594], A3:[297,420], A4:[210,297] };
-  const fitRows = (()=>{ const [sw0,sh0]=fitDims[fitIn.sheet]||fitDims.A1; const land=sw0<sh0; const sw=land? sh0:sw0, sh=land? sw0:sh0; const usableW=sw-fitIn.margin*2, usableH=sh-fitIn.margin*2-fitIn.tbH; return {rows: computeFit(fitIn.w,fitIn.h,fitIn.views,usableW,usableH), usableW, usableH, sw, sh}; })();
-  const bestFit = fitRows.rows.filter(r=>r.fits).sort((a,b)=>a.den-b.den)[0];
+  const fitRows = (()=>{ const [sw0,sh0]=fitDims[fitIn.sheet]!||fitDims.A1; const land=sw0<sh0; const sw=land? sh0:sw0, sh=land? sw0:sh0; const usableW=sw-fitIn.margin*2, usableH=sh-fitIn.margin*2-fitIn.tbH; return {rows: computeFit(fitIn.w,fitIn.h,fitIn.views,usableW,usableH), usableW, usableH, sw, sh}; })();
+  const bestFit = fitRows.rows.filter(r=>r.fits).sort((a,b)=>a.den-b.den)[0]!;
   const [mergeFiles,setMergeFiles]=useState<{id:string;name:string;buf:ArrayBuffer;size:number}[]>([]);
   const [targetMB,setTargetMB]=useState(10); const [mergeResult,setMergeResult]=useState<string|null>(null);
   const [rulesetId,setRulesetId]=useState(()=>loadActiveRulesetId());
@@ -72,7 +72,7 @@ export default function UtilitiesStudio({project, update, notify}:Props){
   const [juris,setJuris]=useState(()=>{ try{ return JSON.parse(localStorage.getItem('arqora:jurisdiction')||'{"name":"","source":"","version":""}'); }catch{ return {name:'',source:'',version:''}; } });
   const saveJuris=(j:any)=>{ setJuris(j); try{localStorage.setItem('arqora:jurisdiction',JSON.stringify(j));}catch{} };
 
-  const area=useMemo(()=>{ try{ const pts=areaPts.trim().split(/\s+/).map(s=>{const [x,y]=s.split(',').map(Number); return {x,y};}).filter(p=>isFinite(p.x)&&isFinite(p.y)); let a=0; for(let i=0;i<pts.length;i++){ const p=pts[i],q=pts[(i+1)%pts.length]; a+=p.x*q.y-q.x*p.y; } return Math.abs(a/2)/1e6; }catch{ return 0; } },[areaPts]);
+  const area=useMemo(()=>{ try{ const pts=areaPts.trim().split(/\s+/).map(s=>{const [x=0,y=0]=s.split(',').map(Number); return {x,y};}).filter(p=>isFinite(p.x)&&isFinite(p.y)); let a=0; for(let i=0;i<pts.length;i++){ const p=pts[i]!,q=pts[(i+1)%pts.length]!; a+=p.x*q.y-q.x*p.y; } return Math.abs(a/2)/1e6; }catch{ return 0; } },[areaPts]);
   const realMm=scalePaper*scaleDen;
   const stair=stairCalc(riser,tread,floorH); const fsi=fsiCalc(plot,built,1); const rampPct=rampRise/rampLen*100; const rampAngle=Math.atan2(rampRise,rampLen)*180/Math.PI; const rampRatio=rampRise===0?0:rampLen/rampRise;
   const sun=solarPos(lat,doy,hour);
@@ -95,7 +95,7 @@ export default function UtilitiesStudio({project, update, notify}:Props){
           <label>Profile name<input value={ruleDraft.name} onChange={e=>setRuleDraft(r=>({...r,name:e.target.value,customEdited:true}))}/></label>
           <div className="grid2" style={{gap:6,marginTop:6}}>
             {([['maxFSI','Max FSI'],['groundCoveragePct','Ground coverage %'],['frontSetbackM','Front setback (m)'],['rearSetbackM','Rear setback (m)'],['sideSetbackM','Side setback (m)'],['osrPct','OSR %'],['riserMaxMm','Stair riser max (mm)'],['treadMinMm','Stair tread min (mm)'],['rampDenominator','Ramp 1 : x']] as [keyof Ruleset,string][]).map(([k,lab])=>(
-              <div key={k}><label>✎ {lab}</label><input type="number" step="any" value={(ruleDraft[k] as any)??''} placeholder={String((TIER1 as any)[k]??'—')} onChange={e=>editParam(k,e.target.value)}/></div>))}
+              <div key={k}><label>✎ {lab}</label><input type="number" step="any" value={(ruleDraft[k]! as any)??''} placeholder={String((TIER1 as any)[k]!??'—')} onChange={e=>editParam(k,e.target.value)}/></div>))}
           </div>
           <p className="muted small">Blank = Tier-1 baseline applies. Editing marks this profile <strong>Custom Edited</strong> and stamps every audit with it.</p>
           <div className="row wrap"><button className="btn small" onClick={saveAsCustom}>Save as my ruleset</button><button className="btn small secondary" onClick={exportRuleset}>Export JSON</button>
@@ -209,8 +209,8 @@ export default function UtilitiesStudio({project, update, notify}:Props){
         <input type="file" accept=".pdf,application/pdf" multiple aria-label="PDFs to merge" onChange={async e=>{ const fs=Array.from(e.target.files||[]); const items:{id:string;name:string;buf:ArrayBuffer;size:number}[]=[]; for(const f of fs){ items.push({id:Math.random().toString(36).slice(2),name:f.name,buf:await f.arrayBuffer(),size:f.size}); } setMergeFiles(prev=>[...prev,...items]); e.target.value=''; }}/>
         {mergeFiles.length>0 && <div style={{marginTop:8,display:'flex',flexDirection:'column',gap:6}}>
           {mergeFiles.map((f,i)=><div key={f.id} className="row"><span style={{flex:1}}><strong>{i+1}. {f.name}</strong> <span className="muted small">({(f.size/1024).toFixed(0)} KB)</span></span>
-            <button className="btn small secondary" disabled={i===0} onClick={()=>setMergeFiles(prev=>{ const n=[...prev]; [n[i-1],n[i]]=[n[i],n[i-1]]; return n; })}>↑</button>
-            <button className="btn small secondary" disabled={i===mergeFiles.length-1} onClick={()=>setMergeFiles(prev=>{ const n=[...prev]; [n[i+1],n[i]]=[n[i],n[i+1]]; return n; })}>↓</button>
+            <button className="btn small secondary" disabled={i===0} onClick={()=>setMergeFiles(prev=>{ const n=[...prev]; [n[i-1]!,n[i]!]=[n[i]!,n[i-1]!]; return n; })}>↑</button>
+            <button className="btn small secondary" disabled={i===mergeFiles.length-1} onClick={()=>setMergeFiles(prev=>{ const n=[...prev]; [n[i+1]!,n[i]!]=[n[i]!,n[i+1]!]; return n; })}>↓</button>
             <button className="btn small danger" onClick={()=>setMergeFiles(prev=>prev.filter(x=>x.id!==f.id))}>Remove</button></div>)}
           <label style={{marginTop:6}}>Target size (MB)<input type="number" value={targetMB} onChange={e=>setTargetMB(Math.max(1,+e.target.value))} style={{width:110}}/></label>
           <p className="muted small">Total input: {(mergeFiles.reduce((a,f)=>a+f.size,0)/1048576).toFixed(2)} MB</p>
@@ -231,9 +231,9 @@ function WindRose(){
   const max=Math.max(1,...vals);
   return <div>
     <svg viewBox="0 0 160 160" width="150" style={{display:'block',margin:'4px auto'}} role="img" aria-label="Wind rose">
-      {vals.map((v,i)=>{ const a=(i*45-90)*Math.PI/180; const r=v/max*62+6; const x2=80+Math.cos(a)*r, y2=80+Math.sin(a)*r; return <g key={i}><line x1="80" y1="80" x2={x2} y2={y2} stroke="#0284c7" strokeWidth={3+v/max*5}/><text x={80+Math.cos(a)*72} y={80+Math.sin(a)*72+3} textAnchor="middle" fontSize="9">{dirs[i]}</text></g>; })}
+      {vals.map((v,i)=>{ const a=(i*45-90)*Math.PI/180; const r=v/max*62+6; const x2=80+Math.cos(a)*r, y2=80+Math.sin(a)*r; return <g key={i}><line x1="80" y1="80" x2={x2} y2={y2} stroke="#0284c7" strokeWidth={3+v/max*5}/><text x={80+Math.cos(a)*72} y={80+Math.sin(a)*72+3} textAnchor="middle" fontSize="9">{dirs[i]!}</text></g>; })}
     </svg>
-    <div className="grid3" style={{gap:6}}>{dirs.map((d,i)=><div key={d}><label>{d} %</label><input type="number" value={vals[i]} onChange={e=>{ const n=[...vals]; n[i]=+e.target.value; setVals(n); }}/></div>)}</div>
-    <p className="muted small">Prevailing: <strong>{dirs[vals.indexOf(max)]}</strong> ({max}%). Data must come from IMD / local observatory for real projects.</p>
+    <div className="grid3" style={{gap:6}}>{dirs.map((d,i)=><div key={d}><label>{d} %</label><input type="number" value={vals[i]!} onChange={e=>{ const n=[...vals]; n[i]=+e.target.value; setVals(n); }}/></div>)}</div>
+    <p className="muted small">Prevailing: <strong>{dirs[vals.indexOf(max)]!}</strong> ({max}%). Data must come from IMD / local observatory for real projects.</p>
   </div>;
 }

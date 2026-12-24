@@ -31,9 +31,9 @@ function ViewSvg({title, rects, heightMm, projSymbol, edges}:{title:string; rect
 export default function OrthoStudio({project, update, notify, goSheets}:Props){
   const tr=useT();
   const snapshotToSheets=()=>{
-    const page=project.pages.find(pg=>pg.id===project.activePageId)||project.pages[0]; if(!page) return notify('Create a sheet first (Sheets).');
-    const canvas=document.querySelector('canvas[data-testid="webgl-canvas"]') as HTMLCanvasElement|null;
-    const svgEl=document.querySelector('svg[data-testid="iso-svg"]') as SVGSVGElement|null;
+    const page=project.pages.find(pg=>pg.id===project.activePageId)||project.pages[0]!; if(!page) return notify('Create a sheet first (Sheets).');
+    const canvas=document.querySelector('canvas[data-testid="webgl-canvas"]!') as HTMLCanvasElement|null;
+    const svgEl=document.querySelector('svg[data-testid="iso-svg"]!') as SVGSVGElement|null;
     let url=''; let iw=760, ih=460;
     if(canvas){ try{ url=canvas.toDataURL('image/png'); iw=canvas.width; ih=canvas.height; }catch{} }
     if(!url && svgEl){ const xml=new XMLSerializer().serializeToString(svgEl); url='data:image/svg+xml;base64,'+btoa(unescape(encodeURIComponent(xml))); const vb=svgEl.viewBox.baseVal; iw=vb.width||800; ih=vb.height||600; }
@@ -81,13 +81,13 @@ export default function OrthoStudio({project, update, notify, goSheets}:Props){
     mk('FRONT VIEW', front, 120, 120);
     mk('TOP VIEW (PLAN)', top, 120, first? 120+fH+170 : Math.max(120, 120-Math.max(0,(tD>fH? tD-fH:0))-0) );
     // third-angle top above front: place at y=120 (shift front down instead)
-    if(!first){ cells[0].oy=120+tD+170; cells[1].oy=120; }
+    if(!first){ cells[0]!.oy=120+tD+170; cells[1]!.oy=120; }
     mk(first?'LEFT SIDE VIEW':'LEFT SIDE VIEW', side, first? 220+fW : 120, first?120:120+tD+170);
-    if(!first){ cells[2].ox=120; cells[0].ox=340; cells[1].ox=340; }
+    if(!first){ cells[2]!.ox=120; cells[0]!.ox=340; cells[1]!.ox=340; }
     const shapes:any[]=[];
     for(const c of cells){
       shapes.push(makeShape({kind:'text',layerId:'text',name:c.label+' label',points:[{x:c.ox,y:c.oy-24},{x:c.ox+300,y:c.oy-24}],text:c.label,fontSizeMm:26,stroke:'#111827'}));
-      for(const r of c.rects){ shapes.push(makeShape({kind:'rect',layerId:'walls',name:`${c.label.split(' ')[0]}: ${r.name}`,points:[{x:c.ox+ox(r),y:c.oy+oy(r)},{x:c.ox+ox(r)+r.w*sc,y:c.oy+oy(r)+r.h*sc}],stroke:'#111827',strokeWidthMm:0.7})); }
+      for(const r of c.rects){ shapes.push(makeShape({kind:'rect',layerId:'walls',name:`${c.label.split(' ')[0]!}: ${r.name}`,points:[{x:c.ox+ox(r),y:c.oy+oy(r)},{x:c.ox+ox(r)+r.w*sc,y:c.oy+oy(r)+r.h*sc}],stroke:'#111827',strokeWidthMm:0.7})); }
     }
     shapes.push(makeShape({kind:'text',layerId:'text',name:'Projection label',points:[{x:120,y:1250},{x:900,y:1250}],text:project.projection==='first'?'First-angle projection':'Third-angle projection',fontSizeMm:24,stroke:'#111827'}));
     const np={id:uid(),name:'Ortho Sheet (auto)',size:'A3' as const,orientation:'landscape' as const,widthMm:420,heightMm:297,marginMm:10,shapeIds:shapes.map((x:any)=>x.id),imageIds:[]};
@@ -121,7 +121,7 @@ export default function OrthoStudio({project, update, notify, goSheets}:Props){
         <input type="range" min={1} max={5} step={1} value={step} onChange={e=>setStep(+e.target.value)} aria-label="Construction step" style={{flex:1,minWidth:160}}/>
         <button className="btn small secondary" onClick={()=>setStep(s2=>Math.min(5,s2+1))} disabled={step>=5}>Next step ›</button>
         <button className="btn small secondary" onClick={()=>setStep(5)}>Show all (answer)</button></div>
-      <p className="muted small" style={{marginTop:8}}>{['1 · Bounding box — mark the overall width × height × depth extents in every view. Nothing else yet.', '2 · Front view — project width & height first; this is your datum view.', '3 · Top view — transfer the width down from the front view (vertical projectors).', '4 · 45° miter transfer — depth goes from top view, around the 45° miter line, into the side view.', '5 · Hidden lines — dashed: edges behind nearer faces. The finished answer.'][step-1]}</p>
+      <p className="muted small" style={{marginTop:8}}>{['1 · Bounding box — mark the overall width × height × depth extents in every view. Nothing else yet.', '2 · Front view — project width & height first; this is your datum view.', '3 · Top view — transfer the width down from the front view (vertical projectors).', '4 · 45° miter transfer — depth goes from top view, around the 45° miter line, into the side view.', '5 · Hidden lines — dashed: edges behind nearer faces. The finished answer.'][step-1]!}</p>
       <div className="row wrap" aria-hidden>{[1,2,3,4,5].map(n=><span key={n} className={`chip ${step>=n?'ok':''}`}>{n}</span>)}</div>
     </div>}
     {tab==='views' && <>
@@ -237,7 +237,7 @@ export default function OrthoStudio({project, update, notify, goSheets}:Props){
           if(rects.length<1) return notify('No rectangles in Draw yet — draw or trace rectangles first, then link them here.');
           const sorted=[...rects].sort((a,b)=>{ const area=(s2:any)=>{ const x1=Math.min(...s2.points.map((q:any)=>q.x)),x2=Math.max(...s2.points.map((q:any)=>q.x)),y1=Math.min(...s2.points.map((q:any)=>q.y)),y2=Math.max(...s2.points.map((q:any)=>q.y)); return (x2-x1)*(y2-y1); }; return area(b)-area(a); });
           const bb=(s2:any)=>{ const xs=s2.points.map((q:any)=>q.x), ys=s2.points.map((q:any)=>q.y); return {w:Math.max(...xs)-Math.min(...xs), h:Math.max(...ys)-Math.min(...ys)}; };
-          const front=bb(sorted[0]); const top=sorted[1]? bb(sorted[1]) : bb(sorted[0]);
+          const front=bb(sorted[0]!); const top=sorted[1]!? bb(sorted[1]!) : bb(sorted[0]!);
           setExt({fw:Math.round(front.w), fh:Math.round(front.h), tw:Math.round(top.w), td:Math.round(top.h)});
           notify(`Linked from Draw: Front ${Math.round(front.w)}×${Math.round(front.h)} mm · Top ${Math.round(top.w)}×${Math.round(top.h)} mm. Adjust then Extrude.`);
         }}>⇄ Use my drawn rectangles (Trace/Draw → 3D)</button>
@@ -253,7 +253,7 @@ export default function OrthoStudio({project, update, notify, goSheets}:Props){
           <div key={b.id} style={{border:'1px solid var(--border)',borderRadius:10,padding:10,marginBottom:8}}>
             <div className="row"><input value={b.name} aria-label="Box name" onChange={e=>update(p=>({...p,orthoBoxes:p.orthoBoxes.map(x=>x.id===b.id?{...x,name:e.target.value}:x)}))} style={{flex:1}}/><button className="btn small danger" onClick={()=>update(p=>({...p,orthoBoxes:p.orthoBoxes.filter(x=>x.id!==b.id)}))}>Remove</button></div>
             <div className="grid3" style={{gap:6,marginTop:8}}>
-              {(['x','y','z','w','d','h'] as const).map(f=><div key={f}><label>{f} mm</label><input type="number" value={(b as any)[f]} onChange={e=>setBox(b.id,f,+e.target.value)}/></div>)}
+              {(['x','y','z','w','d','h'] as const).map(f=><div key={f}><label>{f} mm</label><input type="number" value={(b as any)[f]!} onChange={e=>setBox(b.id,f,+e.target.value)}/></div>)}
             </div>
           </div>
         ))}

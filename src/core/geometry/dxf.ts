@@ -11,12 +11,12 @@ export function parseDxf(text: string): DxfResult {
   const lines = text.split(/\r?\n/);
   const pairs: [number, string][] = [];
   for (let i = 0; i + 1 < lines.length; i += 2) {
-    const code = parseInt(lines[i].trim(), 10);
-    if (!Number.isNaN(code)) pairs.push([code, lines[i + 1]]);
+    const code = parseInt(lines[i]!.trim(), 10);
+    if (!Number.isNaN(code)) pairs.push([code, lines[i + 1]!]);
   }
   let insunits: number | null = null;
   for (let i = 0; i < pairs.length - 1; i++) {
-    if (pairs[i][0] === 9 && pairs[i][1].trim() === '$INSUNITS' && pairs[i + 1][0] === 70) insunits = parseInt(pairs[i + 1][1], 10);
+    if (pairs[i]![0] === 9 && pairs[i]![1].trim() === '$INSUNITS' && pairs[i + 1]![0] === 70) insunits = parseInt(pairs[i + 1]![1], 10);
   }
   const scaleToMm = insunits === 1 ? 25.4 : 1;
   const S = (v: number) => v * scaleToMm;
@@ -27,7 +27,7 @@ export function parseDxf(text: string): DxfResult {
   let i = 0;
   const num = (v: string) => parseFloat(v) || 0;
   while (i < pairs.length) {
-    const [code, val] = pairs[i];
+    const [code, val] = pairs[i]!;
     if (code === 2 && val.trim() === 'ENTITIES') { inEntities = true; i++; continue; }
     if (code === 0 && val.trim() === 'ENDSEC' && inEntities) break;
     if (!inEntities || code !== 0) { i++; continue; }
@@ -35,8 +35,8 @@ export function parseDxf(text: string): DxfResult {
     // collect this entity's codes until next 0
     const ent: [number, string][] = [];
     i++;
-    while (i < pairs.length && pairs[i][0] !== 0) { ent.push(pairs[i]); i++; }
-    const get = (c: number) => { const f = ent.find(([k]) => k === c); return f ? num(f[1]) : 0; };
+    while (i < pairs.length && pairs[i]![0] !== 0) { ent.push(pairs[i]!); i++; }
+    const get = (c: number) => { const f = ent.find(([k]) => k === c); return f ? num(f[1]!) : 0; };
     const getAll = (c: number) => ent.filter(([k]) => k === c).map(([, v]) => num(v));
     const flip = (x: number, y: number): Vec => ({ x: S(x), y: -S(y) });
     try {
@@ -45,7 +45,7 @@ export function parseDxf(text: string): DxfResult {
       } else if (type === 'LWPOLYLINE') {
         const xs = getAll(10), ys = getAll(20);
         const pts: Vec[] = [];
-        for (let k = 0; k < Math.min(xs.length, ys.length); k++) pts.push(flip(xs[k], ys[k]));
+        for (let k = 0; k < Math.min(xs.length, ys.length); k++) pts.push(flip(xs[k]!, ys[k]!));
         const closed = (get(70) & 1) === 1;
         if (pts.length >= 2) shapes.push({ kind: closed && pts.length >= 3 ? 'polygon' : 'polyline', points: pts, closed });
         else skipped++;
@@ -67,13 +67,13 @@ export function parseDxf(text: string): DxfResult {
       } else if (type === 'POLYLINE') {
         // old-style: following VERTEX entities until SEQEND (handled by consuming pairs below)
         const verts: Vec[] = []; let closed = (get(70) & 1) === 1;
-        while (i < pairs.length && pairs[i][0] === 0 && pairs[i][1].trim() === 'VERTEX') {
+        while (i < pairs.length && pairs[i]![0] === 0 && pairs[i]![1].trim() === 'VERTEX') {
           i++; const vent: [number, string][] = [];
-          while (i < pairs.length && pairs[i][0] !== 0) { vent.push(pairs[i]); i++; }
-          const gx = (c2: number) => { const f = vent.find(([k]) => k === c2); return f ? num(f[1]) : 0; };
+          while (i < pairs.length && pairs[i]![0] !== 0) { vent.push(pairs[i]!); i++; }
+          const gx = (c2: number) => { const f = vent.find(([k]) => k === c2); return f ? num(f[1]!) : 0; };
           verts.push(flip(gx(10), gx(20)));
         }
-        if (i < pairs.length && pairs[i][0] === 0 && pairs[i][1].trim() === 'SEQEND') { i++; while (i < pairs.length && pairs[i][0] !== 0) i++; }
+        if (i < pairs.length && pairs[i]![0] === 0 && pairs[i]![1].trim() === 'SEQEND') { i++; while (i < pairs.length && pairs[i]![0] !== 0) i++; }
         if (verts.length >= 2) shapes.push({ kind: closed && verts.length >= 3 ? 'polygon' : 'polyline', points: verts, closed });
         else skipped++;
       } else skipped++;

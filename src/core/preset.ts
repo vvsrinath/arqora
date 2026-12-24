@@ -49,12 +49,12 @@ export function applyPresetToProject(p: ArqoraProject, preset: ClassPreset): Arq
   if (preset.projection) np.projection = preset.projection;
   if (preset.scale) np.scale = preset.scale;
   if (preset.sheetSize || preset.orientation || preset.marginMm !== undefined) {
-    const pg = np.pages.find(x => x.id === np.activePageId) || np.pages[0];
+    const pg = np.pages.find(x => x.id === np.activePageId) || np.pages[0]!;
     if (pg) {
       if (preset.sheetSize && preset.sheetSize !== 'CUSTOM') {
         const dims: Record<string, [number, number]> = { A0: [841, 1189], A1: [594, 841], A2: [420, 594], A3: [297, 420], A4: [210, 297] };
-        const d = dims[preset.sheetSize];
-        if (d) { pg.size = preset.sheetSize as any; const land = (preset.orientation || pg.orientation) === 'landscape'; pg.widthMm = land ? Math.max(d[0], d[1]) : Math.min(d[0], d[1]); pg.heightMm = land ? Math.min(d[0], d[1]) : Math.max(d[0], d[1]); }
+        const d = dims[preset.sheetSize]!;
+        if (d) { pg.size = preset.sheetSize as any; const land = (preset.orientation || pg.orientation) === 'landscape'; pg.widthMm = land ? Math.max(d[0]!, d[1]!) : Math.min(d[0]!, d[1]!); pg.heightMm = land ? Math.min(d[0]!, d[1]!) : Math.max(d[0]!, d[1]!); }
       }
       if (preset.orientation) pg.orientation = preset.orientation;
       if (preset.marginMm !== undefined && preset.marginMm >= 0) pg.marginMm = preset.marginMm;

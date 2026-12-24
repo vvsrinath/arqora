@@ -222,3 +222,13 @@
 - Touch: touch-action:none on drafting surfaces (canvas + sheet preview), button press feedback scale(0.95) at 100ms.
 - Persistent minimal header: [Project Name] › [Studio] + Saved ✓ autosave chip (monospace); mobile bottom bar remains the 5-tab studio switcher with 1-word labels.
 - Tests: 90 pass.
+
+## 3.2.0 — Stabilization: strict TS audit, WASM parity, workers, schema recovery, Playwright E2E
+- TypeScript strict audit: `strict` + `noUncheckedIndexedAccess` enabled in tsconfig.json (app code) — `tsc --noEmit` clean (749 initial findings resolved via bounded-index assertions + targeted guards; runtime behaviour unchanged, verified by the full suite).
+- WASM↔TS parity suite (tests/wasmParity.test.ts, 11 tests): identical inputs through compiled geometry.wasm and TS fallbacks — simplify (empty/degenerate/collinear/zigzag/noisy), area, length exact-subset equality; Sauvola ink agreement ≥98% on noisy patterns; thinning centreline agreement.
+- Compute off the main thread: new compute.worker.ts handles fflate ZIP compression and WASM simplify/Sauvola/Bradley/enhance/thin/denoise via Transferable ArrayBuffers (Draw simplify tries worker first); Trace worker now instantiates WASM internally for clean/thin with TS fallback. .arch export compresses in the worker.
+- Schema versioning & recovery: projects carry schemaVersion (current 2); migrateProject() upgrades old IndexedDB/localStorage/.arch records on load (defaults for missing layers/pages/fields, corrupt records stashed to a recovery backup instead of dropped); Settings → "Safe Mode — Recover Raw JSON/.arch" recovers any exported file as a new copy.
+- Error Boundary now offers "Copy Error + Project State" (stack, view, project, UA) for precise bug reports; no Sentry (privacy: nothing leaves the device).
+- PDF import renders at up to ~300 DPI in Full mode (Light mode caps for 2 GB phones).
+- Playwright E2E (e2e/core.spec.ts, `npm run e2e`): Create Project → Draw Line → Export .arch download; Trace demo sketch → Clean → vectors; Offline reload via service worker — 3/3 passing in headless Chromium.
+- Tests: 89 unit/render/parity + 3 E2E.

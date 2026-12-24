@@ -120,7 +120,7 @@ const D: Record<string, Record<Lang, string>> = {
   'utilities.title': { en: 'Utilities', ta: 'பயனுள்ள கருவிகள்', hi: 'उपयोगिताएँ' },
 };
 export function translate(lang: Lang, key: string): string {
-  return D[key]?.[lang] ?? D[key]?.en ?? key;
+  return D[key]!?.[lang] ?? D[key]!?.en ?? key;
 }
 const LangCtx = createContext<{ lang: Lang; setLang: (l: Lang) => void; t: (k: string) => string }>({
   lang: 'en', setLang: () => {}, t: (k) => translate('en', k),

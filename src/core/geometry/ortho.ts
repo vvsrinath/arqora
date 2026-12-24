@@ -10,7 +10,7 @@ export function validateBoxes(boxes:OrthoBox[], manual?:{frontH?:number; sideH?:
     if(b.w<=0||b.d<=0||b.h<=0) issues.push({type:'invalid',severity:'error',boxId:b.id,message:`${b.name}: width/depth/height must be positive (got ${b.w}×${b.d}×${b.h} mm).`,suggestion:'Set positive dimensions for every box.'});
   });
   for(let i=0;i<boxes.length;i++) for(let j=i+1;j<boxes.length;j++){
-    const a=boxes[i],b=boxes[j];
+    const a=boxes[i]!,b=boxes[j]!;
     const overlapX=a.x<b.x+b.w&&b.x<a.x+a.w, overlapY=a.y<b.y+b.d&&b.y<a.y+a.d, overlapZ=a.z<b.z+b.h&&b.z<a.z+a.h;
     if(overlapX&&overlapY&&overlapZ) issues.push({type:'overlap',severity:'warning',boxId:a.id,message:`${a.name} and ${b.name} overlap in 3D — their intersection is ambiguous without a boolean rule.`,suggestion:'Move them apart or confirm merged solid (union).'});
   }
@@ -32,7 +32,7 @@ export function boxEdges(b:OrthoBox): [Vec,Vec][] {
   const c:[number,number,number][]=[[b.x,b.y,b.z],[b.x+b.w,b.y,b.z],[b.x+b.w,b.y+b.d,b.z],[b.x,b.y+b.d,b.z],[b.x,b.y,b.z+b.h],[b.x+b.w,b.y,b.z+b.h],[b.x+b.w,b.y+b.d,b.z+b.h],[b.x,b.y+b.d,b.z+b.h]];
   const P=c.map(([x,y,z])=>isoProject({x,y,z}));
   const edges:[number,number][]=[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
-  return edges.map(([a,c2])=>[P[a],P[c2]]);
+  return edges.map(([a,c2])=>[P[a]!,P[c2]!]);
 }
 export function extrudeFrom2D(front:{w:number;h:number}, top:{w:number;d:number}): OrthoBox|null {
   if(Math.abs(front.w-top.w)>1) return null;
@@ -48,7 +48,7 @@ export function ambiguityNotes(boxes:OrthoBox[]): string[] {
 
 export interface ProjEdge { x1:number; y1:number; x2:number; y2:number; hidden:boolean; boxId:string; }
 function boxCorners3D(b:OrthoBox): {x:number;y:number;z:number}[] {
-  return [[b.x,b.y,b.z],[b.x+b.w,b.y,b.z],[b.x+b.w,b.y+b.d,b.z],[b.x,b.y+b.d,b.z],[b.x,b.y,b.z+b.h],[b.x+b.w,b.y,b.z+b.h],[b.x+b.w,b.y+b.d,b.z+b.h],[b.x,b.y+b.d,b.z+b.h]].map(([x,y,z])=>({x,y,z}));
+  return ([[b.x,b.y,b.z],[b.x+b.w,b.y,b.z],[b.x+b.w,b.y+b.d,b.z],[b.x,b.y+b.d,b.z],[b.x,b.y,b.z+b.h],[b.x+b.w,b.y,b.z+b.h],[b.x+b.w,b.y+b.d,b.z+b.h],[b.x,b.y+b.d,b.z+b.h]] as [number,number,number][]).map(([x,y,z])=>({x:x!,y:y!,z:z!}));
 }
 const EDGE_IDX:[number,number][]=[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
 /** Projected edges with hidden-line detection by occlusion sampling.
@@ -82,7 +82,7 @@ export function projectedEdges(boxes:OrthoBox[], view:'front'|'top'|'side'|'bott
   const edges:ProjEdge[]=[];
   for(const s of silhouettes){
     for(const [ia,ib] of EDGE_IDX){
-      const A=s.cs[ia], B=s.cs[ib];
+      const A=s.cs[ia]!, B=s.cs[ib]!;
       let hiddenSamples=0; const N=9;
       for(let i=0;i<=N;i++){
         const t=i/N; const u=A.u+(B.u-A.u)*t, v=A.v+(B.v-A.v)*t, d=A.depth+(B.depth-A.depth)*t;
@@ -127,23 +127,23 @@ export function planSectionRects(shapes: Shape[], layers: Layer[], cutX: number,
     if (s.kind === 'rect') {
       const b = ptsBbox(s.points);
       if (cutX >= b.x1 && cutX <= b.x2) out.push({ name: s.name, layer: layer?.name || s.layerId, y: b.y1, w: b.y2 - b.y1, h, isWall });
-    } else if (s.kind === 'circle' && s.points[0]) {
-      const c = s.points[0], r = s.points[1]?.x || 0; const dx = cutX - c.x;
+    } else if (s.kind === 'circle' && s.points[0]!) {
+      const c = s.points[0]!, r = s.points[1]!?.x || 0; const dx = cutX - c.x;
       if (Math.abs(dx) <= r) { const half = Math.sqrt(Math.max(0, r * r - dx * dx)); out.push({ name: s.name, layer: layer?.name || s.layerId, y: c.y - half, w: half * 2, h, isWall }); }
     } else if ((s.kind === 'polygon' || s.kind === 'hatch') && s.points.length >= 3) {
       const ys: number[] = [];
       for (let i = 0; i < s.points.length; i++) {
-        const a = s.points[i], b = s.points[(i + 1) % s.points.length];
+        const a = s.points[i]!, b = s.points[(i + 1) % s.points.length]!;
         if ((a.x <= cutX && b.x > cutX) || (b.x <= cutX && a.x > cutX)) {
           const t = (cutX - a.x) / (b.x - a.x); ys.push(a.y + t * (b.y - a.y));
         }
       }
       ys.sort((p, q) => p - q);
-      for (let i = 0; i + 1 < ys.length; i += 2) out.push({ name: s.name, layer: layer?.name || s.layerId, y: ys[i], w: ys[i + 1] - ys[i], h, isWall });
+      for (let i = 0; i + 1 < ys.length; i += 2) out.push({ name: s.name, layer: layer?.name || s.layerId, y: ys[i]!, w: ys[i + 1]! - ys[i]!, h, isWall });
     } else if (s.points.length >= 2) {
       // open paths: any segment crossing the cut line leaves a marker interval
       for (let i = 0; i < s.points.length - 1; i++) {
-        const a = s.points[i], b = s.points[i + 1];
+        const a = s.points[i]!, b = s.points[i + 1]!;
         if ((a.x <= cutX && b.x > cutX) || (b.x <= cutX && a.x > cutX)) {
           const t = (cutX - a.x) / ((b.x - a.x) || 1e-9); const y = a.y + t * (b.y - a.y);
           out.push({ name: s.name, layer: layer?.name || s.layerId, y: y - 50, w: 100, h, isWall });

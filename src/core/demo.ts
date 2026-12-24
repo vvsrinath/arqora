@@ -7,7 +7,7 @@ export function buildDemoProject(): ArqoraProject {
   p.scale = '1:50';
   p.student = { ...p.student, fullName: 'Demo Student', registerNo: 'DEMO-001', batch: '2026–2031', semester: '3', section: 'A' };
   p.subjects = [{ id: uid(), subjectName: 'Architectural Drawing', subjectCode: 'DEMO-101', faculty: 'Demo Faculty', assignmentTitle: 'Residence plan', drawingTitle: 'Ground floor plan', submissionDate: new Date().toISOString().slice(0, 10), sheetNumber: '1', category: 'Studio' }];
-  p.activeSubjectId = p.subjects[0].id;
+  p.activeSubjectId = p.subjects[0]!.id;
   const rect = (name: string, x1: number, y1: number, x2: number, y2: number, layer = 'walls', w = 0.5) =>
     makeShape({ kind: 'rect', layerId: layer, name, points: [{ x: x1, y: y1 }, { x: x2, y: y2 }], strokeWidthMm: w });
   const line = (name: string, pts: [number, number][], layer = 'walls', w = 0.35) =>
@@ -60,7 +60,7 @@ export function buildSample(kind: SampleKind): ArqoraProject {
       { id: uid(), name: 'Concept Board (A2)', size: 'A2', orientation: 'landscape', widthMm: 594, heightMm: 420, marginMm: 15, shapeIds: [], imageIds: [] },
       { id: uid(), name: 'Ortho Sheet (A2)', size: 'A2', orientation: 'landscape', widthMm: 594, heightMm: 420, marginMm: 15, shapeIds: [], imageIds: [] },
     ];
-    p.activePageId = p.pages[0].id;
+    p.activePageId = p.pages[0]!.id;
     return p;
   }
   if (kind === 'traced') {

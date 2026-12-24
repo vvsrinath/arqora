@@ -3,7 +3,7 @@ export type Tool = 'select'|'line'|'polyline'|'rect'|'circle'|'polygon'|'freehan
 export type ShapeKind = 'line'|'polyline'|'rect'|'circle'|'ellipse'|'polygon'|'path'|'text'|'dimension'|'leader'|'arc'|'hatch';
 export interface Shape {
   id: string; kind: ShapeKind; layerId: string; name: string;
-  points: Vec[]; // world mm (drawing units). For rect: [x1,y1,x2,y2]; circle centre+r in points[1].x ; text content
+  points: Vec[]; // world mm (drawing units). For rect: [x1,y1,x2,y2]; circle centre+r in points[1]!.x ; text content
   stroke: string; strokeWidthMm: number; fill: string; fillOpacity: number; opacity: number;
   dash: string; // svg dasharray
   text?: string; fontSizeMm?: number;
@@ -40,7 +40,9 @@ export interface StudentProfile { fullName: string; registerNo: string; universi
 export interface SubjectProfile { id: string; subjectName: string; subjectCode: string; faculty: string; assignmentTitle: string; drawingTitle: string; submissionDate: string; sheetNumber: string; category: string; }
 export interface JuryCriterion { name: string; max: number; score: number; }
 export interface JuryRecord { criteria: JuryCriterion[]; panelists: string; date: string; verdict: string; }
+export const CURRENT_SCHEMA = 2;
 export interface ArqoraProject {
+  schemaVersion?: number;
   id: string; name: string; createdAt: string; updatedAt: string; revision: number;
   units: 'mm'; scale: string; // e.g. "1:50"
   shapes: Shape[]; layers: Layer[]; pages: SheetPage[]; activePageId: string;
@@ -50,7 +52,7 @@ export interface ArqoraProject {
   standardsProfileId: string;
   jury?: JuryRecord;
 }
-export interface Manifest { formatVersion: string; appVersion: string; projectId: string; createdAt: string; updatedAt: string; units: string; scale: string; assets: string[]; }
+export interface Manifest { schemaVersion?: number; formatVersion: string; appVersion: string; projectId: string; createdAt: string; updatedAt: string; units: string; scale: string; assets: string[]; }
 export const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
 export const SHEET_SIZES: Record<string, { w: number; h: number }> = {
   A0: { w: 841, h: 1189 }, A1: { w: 594, h: 841 }, A2: { w: 420, h: 594 }, A3: { w: 297, h: 420 }, A4: { w: 210, h: 297 },
@@ -77,10 +79,10 @@ export function makeShape(partial: Partial<Shape>): Shape {
 export function newProject(name: string): ArqoraProject {
   const now = new Date().toISOString();
   return {
-    id: uid(), name, createdAt: now, updatedAt: now, revision: 1, units: 'mm', scale: '1:50',
+    schemaVersion: CURRENT_SCHEMA, id: uid(), name, createdAt: now, updatedAt: now, revision: 1, units: 'mm', scale: '1:50',
     shapes: [], layers: DEFAULT_LAYERS.map(l => ({...l})), pages: [{ id: uid(), name: 'Sheet 1', size: 'A3', orientation: 'landscape', widthMm: 420, heightMm: 297, marginMm: 10, shapeIds: [], imageIds: [] }],
     activePageId: '', images: [], orthoBoxes: [{ id: uid(), name: 'Block A', x:0,y:0,z:0,w:3000,d:2000,h:3000 },{ id: uid(), name: 'Block B', x:2000,y:500,z:0,w:1500,d:1500,h:1800 }],
     projection: 'first', institutionId: '', student: defaultStudent(), subjects: [], activeSubjectId: '', reviews: [], calibration: null, standardsProfileId: 'in-general',
   };
 }
-export function ensureActivePage(p: ArqoraProject) { if (!p.pages.find(x=>x.id===p.activePageId)) p.activePageId = p.pages[0]?.id || ''; return p; }
+export function ensureActivePage(p: ArqoraProject) { if (!p.pages.find(x=>x.id===p.activePageId)) p.activePageId = p.pages[0]!?.id || ''; return p; }

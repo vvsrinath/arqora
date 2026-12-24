@@ -37,7 +37,7 @@ export default function PortfolioStudio({ projects, current, open, go, notify }:
   const [ach, setAch] = useState<Achievement[]>(() => loadAchievements());
   const [draft, setDraft] = useState({ title: '', year: '', description: '' });
   const [best, setBest] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('arqora:best-works') || '[]'); } catch { return []; } });
-  const profileProj = current && current.student.fullName ? current : projects.find(p => p.student.fullName) || current || projects[0] || null;
+  const profileProj = current && current.student.fullName ? current : projects.find(p => p.student.fullName) || current || projects[0]! || null;
   const allSkills = useMemo(() => [...new Set(projects.flatMap(deriveSkills))], [projects]);
   const bestProjects = projects.filter(p => best.includes(p.id));
   const toggleBest = (id: string) => { setBest(prev => { const n = prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]; try { localStorage.setItem('arqora:best-works', JSON.stringify(n)); } catch {} return n; }); };

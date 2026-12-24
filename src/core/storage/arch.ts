@@ -3,6 +3,7 @@ import type { ArqoraProject, Manifest } from '../model/types';
 import { shapeToSvg } from '../geometry/svg';
 import { bbox } from '../geometry/utils';
 import { opfsPut, opfsAll, opfsDelete, opfsAvailable } from './opfs';
+import { migrateProject, stashCorrupt } from './migrate';
 
 const DB_NAME='arqora-db'; const STORE='projects';
 function openDB(): Promise<IDBDatabase> {
@@ -28,15 +29,29 @@ export async function loadAllProjects(): Promise<ArqoraProject[]>{
   idb=await withTimeout(idbAll(),2000,[]);
   if(opfsAvailable()){ opfs=await withTimeout(opfsAll(),2000,[]); }
   const map=new Map<string,ArqoraProject>();
-  [...ls,...idb,...opfs].forEach(p=>{ const ex=map.get(p.id); if(!ex||new Date(p.updatedAt)>new Date(ex.updatedAt)) map.set(p.id,p); });
+  [...ls,...idb,...opfs].forEach(raw=>{ const p=migrateProject(raw); if(!p){ stashCorrupt(raw,'load'); return; } const ex=map.get(p.id); if(!ex||new Date(p.updatedAt)>new Date(ex.updatedAt)) map.set(p.id,p); });
   return [...map.values()].sort((a,b)=>+new Date(b.updatedAt)-+new Date(a.updatedAt));
 }
 export async function deleteProject(id:string, list:ArqoraProject[]){ const next=list.filter(x=>x.id!==id); lsSave(next); try{ await idbDel(id);}catch{} if(opfsAvailable()){ void opfsDelete(id); } return next; }
 
 function safeZipPath(p:string){ return !p.startsWith('/') && !p.includes('..') && !p.includes('\\'); }
 
+let zipWorkerP: Promise<Worker|null>|null=null;
+async function workerZip(files: Record<string,Uint8Array>): Promise<ArrayBuffer|null> {
+  try{
+    if(!zipWorkerP) zipWorkerP=(async()=>{ try{ return new Worker(new URL('../../workers/compute.worker.ts', import.meta.url),{type:'module'}); }catch{ return null; } })();
+    const w=await zipWorkerP; if(!w) return null;
+    const entries=Object.entries(files).map(([name,buf])=>({name,buf:new Uint8Array(buf).buffer}));
+    return await new Promise<ArrayBuffer|null>((resolve)=>{
+      const timer=setTimeout(()=>resolve(null),10000);
+      const onMsg=(e:MessageEvent)=>{ clearTimeout(timer); w.removeEventListener('message',onMsg); resolve(e.data?.zip||null); };
+      w.addEventListener('message',onMsg);
+      w.postMessage({type:'zip',entries}, entries.map(e=>e.buf));
+    });
+  }catch{ return null; }
+}
 export async function exportArch(p:ArqoraProject): Promise<Blob> {
-  const manifest: Manifest={ formatVersion:'1.0.0', appVersion:'0.1.0', projectId:p.id, createdAt:p.createdAt, updatedAt:new Date().toISOString(), units:p.units, scale:p.scale, assets:p.images.map(i=>`images/${i.id}.txt`) };
+  const manifest: Manifest={ formatVersion:'1.0.0', schemaVersion:2, appVersion:'0.1.0', projectId:p.id, createdAt:p.createdAt, updatedAt:new Date().toISOString(), units:p.units, scale:p.scale, assets:p.images.map(i=>`images/${i.id}.txt`) };
   const files: Record<string, Uint8Array> = {
     'manifest.json': strToU8(JSON.stringify(manifest,null,2)),
     'project.json': strToU8(JSON.stringify(p,null,2)),
@@ -45,12 +60,14 @@ export async function exportArch(p:ArqoraProject): Promise<Blob> {
   p.images.forEach(img=>{ files[`images/${img.id}.json`]=strToU8(JSON.stringify({name:img.name,dataUrl:img.dataUrl})); });
   files['sheets/sheets.json']=strToU8(JSON.stringify(p.pages,null,2));
   files['geometry/geometry.json']=strToU8(JSON.stringify(p.shapes,null,2));
+  try{ const wb=await workerZip(files); if(wb) return new Blob([wb],{type:'application/zip'}); }catch{}
   const zipped=zipSync(files,{level:0});
   return new Blob([zipped as BlobPart],{type:'application/zip'});
 }
 export async function exportAllArchZip(list:ArqoraProject[]): Promise<Blob> {
   const files: Record<string, Uint8Array> = {};
   for(const p of list){ const b=await exportArch(p); files[`${p.name.replace(/[^A-Za-z0-9-_]+/g,'-')}.arch`]=new Uint8Array(await b.arrayBuffer()); }
+  try{ const wb=await workerZip(files); if(wb) return new Blob([wb],{type:'application/zip'}); }catch{}
   const zipped=zipSync(files,{level:0});
   return new Blob([zipped as BlobPart],{type:'application/zip'});
 }
@@ -59,14 +76,14 @@ export async function importArch(file:File): Promise<ArqoraProject> {
   const buf=new Uint8Array(await file.arrayBuffer());
   let files: Record<string,Uint8Array>;
   try{ files=unzipSync(buf); }catch{ throw new Error('Not a valid .arch / ZIP file.'); }
-  for(const path of Object.keys(files)){ if(!safeZipPath(path)) throw new Error(`Unsafe path in archive: ${path}`); if(files[path].length>40*1024*1024) throw new Error(`Entry too large: ${path}`); }
-  if(!files['project.json']) throw new Error('Missing project.json — not an ARQORA project.');
-  let manifest:any=null; try{ if(files['manifest.json']) manifest=JSON.parse(strFromU8(files['manifest.json'])); }catch{}
+  for(const path of Object.keys(files)){ if(!safeZipPath(path)) throw new Error(`Unsafe path in archive: ${path}`); if(files[path]!.length>40*1024*1024) throw new Error(`Entry too large: ${path}`); }
+  if(!files['project.json']!) throw new Error('Missing project.json — not an ARQORA project.');
+  let manifest:any=null; try{ if(files['manifest.json']!) manifest=JSON.parse(strFromU8(files['manifest.json']!)); }catch{}
   if(manifest?.formatVersion && !manifest.formatVersion.startsWith('1')) throw new Error(`Unsupported format version ${manifest.formatVersion}`);
-  const proj: ArqoraProject=JSON.parse(strFromU8(files['project.json']));
+  const proj: ArqoraProject=JSON.parse(strFromU8(files['project.json']!));
   if(!proj.id||!Array.isArray(proj.shapes)) throw new Error('project.json is malformed.');
   // rehydrate images from separate files if present
-  for(const img of proj.images||[]){ const f=files[`images/${img.id}.json`]; if(f){ try{ const j=JSON.parse(strFromU8(f)); img.dataUrl=j.dataUrl; }catch{} } }
+  for(const img of proj.images||[]){ const f=files[`images/${img.id}.json`]!; if(f){ try{ const j=JSON.parse(strFromU8(f)); img.dataUrl=j.dataUrl; }catch{} } }
   return proj;
 }
 export function downloadBlob(blob:Blob, name:string){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); }

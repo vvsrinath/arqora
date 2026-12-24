@@ -41,7 +41,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   const svgRef=useRef<SVGSVGElement>(null);
   const [tool,setTool]=useState<Tool>('select');
   const [selIds,setSelIds]=useState<string[]>([]);
-  const selId=selIds[0]||null;
+  const selId=selIds[0]!||null;
   const setSelId=(id:string|null)=>setSelIds(id?[id]:[]);
   const [activeLayer,setActiveLayer]=useState('walls');
   const [view,setView]=useState({x:40,y:40,k:0.6}); // world->screen handled via viewBox approach below
@@ -99,7 +99,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   },[]);
 
   const snapped=useCallback((p:Vec)=>{ let r=snapPoint(p, project.shapes,{grid: snap.grid, endpoint:snap.endpoint,midpoint:snap.midpoint,center:snap.center,intersection:snap.intersection,perpendicular:snap.perpendicular,tangent:snap.tangent}, draft?.id); let out=r.p;
-    if(angleLock!=='off' && draftPts.length){ const base=draftPts[draftPts.length-1]; const dx=out.x-base.x, dy=out.y-base.y;
+    if(angleLock!=='off' && draftPts.length){ const base=draftPts[draftPts.length-1]!; const dx=out.x-base.x, dy=out.y-base.y;
       if(angleLock==='hv'){ out = Math.abs(dx)>=Math.abs(dy)? {x:out.x,y:base.y}:{x:base.x,y:out.y}; }
       else { const ang=Math.round(Math.atan2(dy,dx)/(Math.PI/4))*(Math.PI/4); const len=Math.hypot(dx,dy); out={x:base.x+Math.cos(ang)*len, y:base.y+Math.sin(ang)*len};
         if(Math.abs(Math.cos(ang))<0.01) out.x=base.x; if(Math.abs(Math.sin(ang))<0.01) out.y=base.y; }
@@ -109,30 +109,30 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
 
   const commitShape=(s:Shape)=>{ update(p=>{ const np={...p, shapes:[...p.shapes,s]}; return np; }); setSelId(s.id); };
 
-  const scaleDen = parseFloat((project.scale||'1:50').split(':')[1]||'50')||50;
+  const scaleDen = parseFloat((project.scale||'1:50').split(':')[1]!||'50')||50;
   const feedPoint=(pt:Vec)=>{
-    const base={layerId:activeLayer, stroke, strokeWidthMm: project.layers.find(l=>l.id===activeLayer)?.strokeWidthMm||weight, fill, dash:DASHES[dashName]||''};
-    if(tool==='line'&&draftPts.length===1){ commitShape(makeShape({...base,kind:'line',name:'Line '+(project.shapes.length+1),points:[draftPts[0],pt]})); setDraftPts([]); }
-    else if(tool==='rect'&&draftPts.length===1){ commitShape(makeShape({...base,kind:'rect',name:'Rectangle',points:[draftPts[0],pt]})); setDraftPts([]); }
-    else if(tool==='circle'&&draftPts.length===1){ commitShape(makeShape({...base,kind:'circle',name:'Circle',points:[draftPts[0],{x:dist(draftPts[0],pt),y:0}]})); setDraftPts([]); }
-    else if(tool==='ellipse'&&draftPts.length===1){ commitShape(makeShape({...base,kind:'ellipse',name:'Ellipse',points:[draftPts[0],pt]})); setDraftPts([]); }
-    else if(tool==='dimension'&&draftPts.length===1){ const len=dist(draftPts[0],pt); commitShape(makeShape({...base,kind:'dimension',layerId:'dimensions',name:'Dimension',points:[draftPts[0],pt],text:String(Math.round(len)),stroke:'#b45309'})); setDraftPts([]); }
-    else if(tool==='measure'&&draftPts.length===1){ notify('Distance: '+dist(draftPts[0],pt).toFixed(0)+' mm ('+(dist(draftPts[0],pt)/1000).toFixed(3)+' m)'); setDraftPts([]); }
+    const base={layerId:activeLayer, stroke, strokeWidthMm: project.layers.find(l=>l.id===activeLayer)?.strokeWidthMm||weight, fill, dash:DASHES[dashName]!||''};
+    if(tool==='line'&&draftPts.length===1){ commitShape(makeShape({...base,kind:'line',name:'Line '+(project.shapes.length+1),points:[draftPts[0]!,pt]})); setDraftPts([]); }
+    else if(tool==='rect'&&draftPts.length===1){ commitShape(makeShape({...base,kind:'rect',name:'Rectangle',points:[draftPts[0]!,pt]})); setDraftPts([]); }
+    else if(tool==='circle'&&draftPts.length===1){ commitShape(makeShape({...base,kind:'circle',name:'Circle',points:[draftPts[0]!,{x:dist(draftPts[0]!,pt),y:0}]})); setDraftPts([]); }
+    else if(tool==='ellipse'&&draftPts.length===1){ commitShape(makeShape({...base,kind:'ellipse',name:'Ellipse',points:[draftPts[0]!,pt]})); setDraftPts([]); }
+    else if(tool==='dimension'&&draftPts.length===1){ const len=dist(draftPts[0]!,pt); commitShape(makeShape({...base,kind:'dimension',layerId:'dimensions',name:'Dimension',points:[draftPts[0]!,pt],text:String(Math.round(len)),stroke:'#b45309'})); setDraftPts([]); }
+    else if(tool==='measure'&&draftPts.length===1){ notify('Distance: '+dist(draftPts[0]!,pt).toFixed(0)+' mm ('+(dist(draftPts[0]!,pt)/1000).toFixed(3)+' m)'); setDraftPts([]); }
     else setDraftPts(prev=>[...prev,pt]);
   };
   const onDown=(e:React.PointerEvent)=>{
     pointersRef.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    if(pointersRef.current.size===2){ tapRef.current={t:Date.now(),d:0}; const pts=[...pointersRef.current.values()]; pinchRef.current={d:Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y),cx:(pts[0].x+pts[1].x)/2,cy:(pts[0].y+pts[1].y)/2}; dragRef.current=null; return; }
+    if(pointersRef.current.size===2){ tapRef.current={t:Date.now(),d:0}; const pts=[...pointersRef.current.values()]; pinchRef.current={d:Math.hypot(pts[0]!.x-pts[1]!.x,pts[0]!.y-pts[1]!.y),cx:(pts[0]!.x+pts[1]!.x)/2,cy:(pts[0]!.y+pts[1]!.y)/2}; dragRef.current=null; return; }
     if(pointersRef.current.size>1) return;
     try{ svgRef.current?.setPointerCapture(e.pointerId); }catch{}
     if(longPressRef.current) clearTimeout(longPressRef.current);
-    if(tool==='select'||tool==='node'){ const sx=e.clientX, sy=e.clientY; longPressRef.current=setTimeout(()=>{ const w0=toWorld({clientX:sx,clientY:sy}); for(let i2=project.shapes.length-1;i2>=0;i2--){ if(hitTest(project.shapes[i2],w0,10/view.k)){ setSelId(project.shapes[i2].id); const r=svgRef.current?.getBoundingClientRect(); setCtxMenu({x:sx-(r?.left||0),y:sy-(r?.top||0),id:project.shapes[i2].id}); break; } } },650); }
+    if(tool==='select'||tool==='node'){ const sx=e.clientX, sy=e.clientY; longPressRef.current=setTimeout(()=>{ const w0=toWorld({clientX:sx,clientY:sy}); for(let i2=project.shapes.length-1;i2>=0;i2--){ if(hitTest(project.shapes[i2]!,w0,10/view.k)){ setSelId(project.shapes[i2]!.id); const r=svgRef.current?.getBoundingClientRect(); setCtxMenu({x:sx-(r?.left||0),y:sy-(r?.top||0),id:project.shapes[i2]!.id}); break; } } },650); }
     const raw=toWorld(e); let p=snapped(raw); if(tool==='pencil') p=raw; setCursor(p);
     if(e.pointerType==='touch' && dragRef.current && ['node','move','transform','rotate'].includes(dragRef.current.mode)) setLoupe({cx:e.clientX,cy:e.clientY,wx:p.x,wy:p.y});
     if(tool==='pan'){ dragRef.current={mode:'pan',start:raw,orig:null,nodeIdx:-1,shapeId:''}; return; }
-    if(tool==='eraser'){ let hit=false; for(let i2=project.shapes.length-1;i2>=0;i2--){ if(hitTest(project.shapes[i2],p,18/view.k)){ const nm=project.shapes[i2].name; const id2=project.shapes[i2].id; update(pr=>({...pr,shapes:pr.shapes.filter(x=>x.id!==id2)})); hit=true; notify('Erased '+nm+'. Undo to restore.'); break; } } dragRef.current={mode:'eraser',start:p,orig:null,nodeIdx:-1,shapeId:''}; return; }
-    if(tool==='fill'){ for(let i2=project.shapes.length-1;i2>=0;i2--){ const sh=project.shapes[i2]; if((sh.kind==='rect'||sh.kind==='polygon'||sh.kind==='hatch'||sh.kind==='ellipse'||sh.kind==='circle')&&hitTest(sh,p,18/view.k)){ update(pr=>({...pr,shapes:pr.shapes.map(x=>x.id===sh.id?{...x,fill:fillColor}:x)})); setSelId(sh.id); notify('Filled “'+sh.name+'”.'); return; } } notify('Fill needs a closed shape — click inside a rectangle, polygon or circle.'); return; }
-    if(tool==='join'){ const findEnd=()=>{ let best:{id:string;end:'start'|'end';d:number}|null=null; for(const sh of project.shapes){ if(sh.kind==='rect'||sh.kind==='polygon'||sh.kind==='hatch'||sh.kind==='circle'||sh.kind==='ellipse') continue; const ends:[Vec,'start'|'end'][]=[[sh.points[0],'start'],[sh.points[sh.points.length-1],'end']]; for(const [pt,end] of ends){ const d=dist(pt,raw); if(d<40/view.k+14&&(!best||d<best.d)) best={id:sh.id,end,d}; } } return best; };
+    if(tool==='eraser'){ let hit=false; for(let i2=project.shapes.length-1;i2>=0;i2--){ if(hitTest(project.shapes[i2]!,p,18/view.k)){ const nm=project.shapes[i2]!.name; const id2=project.shapes[i2]!.id; update(pr=>({...pr,shapes:pr.shapes.filter(x=>x.id!==id2)})); hit=true; notify('Erased '+nm+'. Undo to restore.'); break; } } dragRef.current={mode:'eraser',start:p,orig:null,nodeIdx:-1,shapeId:''}; return; }
+    if(tool==='fill'){ for(let i2=project.shapes.length-1;i2>=0;i2--){ const sh=project.shapes[i2]!; if((sh.kind==='rect'||sh.kind==='polygon'||sh.kind==='hatch'||sh.kind==='ellipse'||sh.kind==='circle')&&hitTest(sh,p,18/view.k)){ update(pr=>({...pr,shapes:pr.shapes.map(x=>x.id===sh.id?{...x,fill:fillColor}:x)})); setSelId(sh.id); notify('Filled “'+sh.name+'”.'); return; } } notify('Fill needs a closed shape — click inside a rectangle, polygon or circle.'); return; }
+    if(tool==='join'){ const findEnd=()=>{ let best:{id:string;end:'start'|'end';d:number}|null=null; for(const sh of project.shapes){ if(sh.kind==='rect'||sh.kind==='polygon'||sh.kind==='hatch'||sh.kind==='circle'||sh.kind==='ellipse') continue; const ends:[Vec,'start'|'end'][]=[[sh.points[0]!,'start'],[sh.points[sh.points.length-1]!,'end']]; for(const [pt,end] of ends){ const d=dist(pt,raw); if(d<40/view.k+14&&(!best||d<best.d)) best={id:sh.id,end,d}; } } return best; };
       const hitE=findEnd(); if(!hitE){ notify('Click exactly on a glowing endpoint dot.'); return; }
       if(!joinFirst){ setJoinFirst({id:hitE.id,end:hitE.end}); notify('First endpoint chosen — now click the other shape’s endpoint.'); return; }
       if(joinFirst.id===hitE.id){ notify('Pick an endpoint on a DIFFERENT shape.'); return; }
@@ -146,51 +146,51 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
         const handles: Record<string,Vec> = { nw:{x:bb.x1,y:bb.y1}, n:{x:cx0,y:bb.y1}, ne:{x:bb.x2,y:bb.y1}, e:{x:bb.x2,y:cy0}, se:{x:bb.x2,y:bb.y2}, s:{x:cx0,y:bb.y2}, sw:{x:bb.x1,y:bb.y2}, w:{x:bb.x1,y:cy0} };
         const rotPt={x:cx0,y:bb.y1-46/view.k-14};
         if(dist(raw,rotPt) < 20/view.k+10){ pushUndo?.('rotate'); dragRef.current={mode:'rotate',start:p,orig:null,origAll:Object.fromEntries(selShapes0.map(x=>[x.id,JSON.parse(JSON.stringify(x))])),nodeIdx:-1,shapeId:'',selIds:[...selIds],center:{x:cx0,y:cy0},startAng:Math.atan2(p.y-cy0,p.x-cx0)} as any; return; }
-        for(const hid of Object.keys(handles)){ if(dist(raw,handles[hid]) < 18/view.k+8){ pushUndo?.('transform'); dragRef.current={mode:'transform',start:p,orig:null,origAll:Object.fromEntries(selShapes0.map(x=>[x.id,JSON.parse(JSON.stringify(x))])),nodeIdx:-1,shapeId:'',selIds:[...selIds],handle:hid,center:{x:cx0,y:cy0},origCorner:handles[hid]} as any; return; } }
+        for(const hid of Object.keys(handles)){ if(dist(raw,handles[hid]!) < 18/view.k+8){ pushUndo?.('transform'); dragRef.current={mode:'transform',start:p,orig:null,origAll:Object.fromEntries(selShapes0.map(x=>[x.id,JSON.parse(JSON.stringify(x))])),nodeIdx:-1,shapeId:'',selIds:[...selIds],handle:hid,center:{x:cx0,y:cy0},origCorner:handles[hid]!} as any; return; } }
       }
     }
     if(tool==='select'||tool==='node'){ pushUndo?.('move shape');
       // node hit first
       if(tool==='node'&&selId){ const s=project.shapes.find(x=>x.id===selId); if(s){ const idx=s.points.findIndex(q=>dist(q,raw)<22/view.k+8); if(idx>=0){ dragRef.current={mode:'node',start:p,orig:JSON.parse(JSON.stringify(s)),nodeIdx:idx,shapeId:s.id}; return; }
         // click near a segment -> insert a new node there
-        let bestSeg=-1,bestD=1e9; let bestPt:Vec=p; for(let i=0;i<s.points.length-1;i++){ const a=s.points[i],b=s.points[i+1]; const dx=b.x-a.x,dy=b.y-a.y; const l2=dx*dx+dy*dy; if(!l2) continue; const t=Math.max(0,Math.min(1,((raw.x-a.x)*dx+(raw.y-a.y)*dy)/l2)); const foot={x:a.x+t*dx,y:a.y+t*dy}; const d=dist(raw,foot); if(d<bestD){bestD=d;bestSeg=i;bestPt=foot;} }
+        let bestSeg=-1,bestD=1e9; let bestPt:Vec=p; for(let i=0;i<s.points.length-1;i++){ const a=s.points[i]!,b=s.points[i+1]!; const dx=b.x-a.x,dy=b.y-a.y; const l2=dx*dx+dy*dy; if(!l2) continue; const t=Math.max(0,Math.min(1,((raw.x-a.x)*dx+(raw.y-a.y)*dy)/l2)); const foot={x:a.x+t*dx,y:a.y+t*dy}; const d=dist(raw,foot); if(d<bestD){bestD=d;bestSeg=i;bestPt=foot;} }
         if(bestSeg>=0&&bestD<12/view.k+4){ update(pr=>({...pr,shapes:pr.shapes.map(x=>x.id===s.id?{...x,points:[...x.points.slice(0,bestSeg+1),bestPt,...x.points.slice(bestSeg+1)]}:x)})); notify('Node added on the segment. Drag it to reshape.'); return; }
       } }
-      for(let i=project.shapes.length-1;i>=0;i--){ const s=project.shapes[i]; const layer=project.layers.find(l=>l.id===s.layerId); if(layer?.locked) continue; if(hitTest(s,p,18/view.k)){
+      for(let i=project.shapes.length-1;i>=0;i--){ const s=project.shapes[i]!; const layer=project.layers.find(l=>l.id===s.layerId); if(layer?.locked) continue; if(hitTest(s,p,18/view.k)){
         const nextIds = e.shiftKey ? (selIds.includes(s.id)? selIds.filter(x=>x!==s.id): [...selIds,s.id]) : (s.groupId? project.shapes.filter(x=>x.groupId===s.groupId).map(x=>x.id):[s.id]);
         setSelIds(nextIds);
-        if(e.altKey){ const srcs=project.shapes.filter(x=>nextIds.includes(x.id)); const clones=cloneShapesWithOffset(srcs,0,0,uid); update(pr=>({...pr,shapes:[...pr.shapes,...clones]})); setSelIds(clones.map(x=>x.id)); dragRef.current={mode:'move',start:p,orig:JSON.parse(JSON.stringify(clones[0])),origAll:Object.fromEntries(clones.map(x=>[x.id,JSON.parse(JSON.stringify(x))])),nodeIdx:-1,shapeId:clones[0]?.id||'',selIds:clones.map(x=>x.id)}; notify('Duplicated — drag to move the copy (Alt+drag).'); return; }
+        if(e.altKey){ const srcs=project.shapes.filter(x=>nextIds.includes(x.id)); const clones=cloneShapesWithOffset(srcs,0,0,uid); update(pr=>({...pr,shapes:[...pr.shapes,...clones]})); setSelIds(clones.map(x=>x.id)); dragRef.current={mode:'move',start:p,orig:JSON.parse(JSON.stringify(clones[0]!)),origAll:Object.fromEntries(clones.map(x=>[x.id,JSON.parse(JSON.stringify(x))])),nodeIdx:-1,shapeId:clones[0]!?.id||'',selIds:clones.map(x=>x.id)}; notify('Duplicated — drag to move the copy (Alt+drag).'); return; }
         dragRef.current={mode:'move',start:p,orig:JSON.parse(JSON.stringify(s)),origAll:Object.fromEntries(project.shapes.filter(x=>nextIds.includes(x.id)).map(x=>[x.id,JSON.parse(JSON.stringify(x))])),nodeIdx:-1,shapeId:s.id,selIds:nextIds}; return; } }
       dragRef.current={mode:'marquee',start:p,orig:null,nodeIdx:-1,shapeId:''}; setMarquee({x1:p.x,y1:p.y,x2:p.x,y2:p.y}); return;
     }
     // drawing tools
-    const base={layerId:activeLayer, stroke, strokeWidthMm: project.layers.find(l=>l.id===activeLayer)?.strokeWidthMm||weight, fill, dash:DASHES[dashName]||''};
+    const base={layerId:activeLayer, stroke, strokeWidthMm: project.layers.find(l=>l.id===activeLayer)?.strokeWidthMm||weight, fill, dash:DASHES[dashName]!||''};
     switch(tool){
-      case 'line': if(draftPts.length===0) setDraftPts([p]); else { commitShape(makeShape({...base,kind:'line',name:`Line ${project.shapes.length+1}`,points:[draftPts[0],p]})); setDraftPts([]); } break;
-      case 'rect': if(draftPts.length===0) setDraftPts([p]); else { commitShape(makeShape({...base,kind:'rect',name:'Rectangle',points:[draftPts[0],p]})); setDraftPts([]); } break;
-      case 'circle': if(draftPts.length===0) setDraftPts([p]); else { const r=dist(draftPts[0],p); commitShape(makeShape({...base,kind:'circle',name:'Circle',points:[draftPts[0],{x:r,y:0}]})); setDraftPts([]); } break;
-      case 'measure' as any: if(draftPts.length===0) setDraftPts([p]); else { const len=dist(draftPts[0],p); notify(`Distance: ${len.toFixed(0)} mm (${(len/1000).toFixed(3)} m · ${(len/25.4/12).toFixed(2)} ft)`); setDraftPts([]); } break;
-      case 'ellipse': if(draftPts.length===0) setDraftPts([p]); else { commitShape(makeShape({...base,kind:'ellipse',name:'Ellipse',points:[draftPts[0],p]})); setDraftPts([]); } break;
-      case 'dimension': if(draftPts.length===0) setDraftPts([p]); else { const len=dist(draftPts[0],p); commitShape(makeShape({...base,kind:'dimension',layerId:'dimensions',name:'Dimension',points:[draftPts[0],p],text:`${len.toFixed(0)}`,stroke:'#b45309'})); setDraftPts([]); } break;
+      case 'line': if(draftPts.length===0) setDraftPts([p]); else { commitShape(makeShape({...base,kind:'line',name:`Line ${project.shapes.length+1}`,points:[draftPts[0]!,p]})); setDraftPts([]); } break;
+      case 'rect': if(draftPts.length===0) setDraftPts([p]); else { commitShape(makeShape({...base,kind:'rect',name:'Rectangle',points:[draftPts[0]!,p]})); setDraftPts([]); } break;
+      case 'circle': if(draftPts.length===0) setDraftPts([p]); else { const r=dist(draftPts[0]!,p); commitShape(makeShape({...base,kind:'circle',name:'Circle',points:[draftPts[0]!,{x:r,y:0}]})); setDraftPts([]); } break;
+      case 'measure' as any: if(draftPts.length===0) setDraftPts([p]); else { const len=dist(draftPts[0]!,p); notify(`Distance: ${len.toFixed(0)} mm (${(len/1000).toFixed(3)} m · ${(len/25.4/12).toFixed(2)} ft)`); setDraftPts([]); } break;
+      case 'ellipse': if(draftPts.length===0) setDraftPts([p]); else { commitShape(makeShape({...base,kind:'ellipse',name:'Ellipse',points:[draftPts[0]!,p]})); setDraftPts([]); } break;
+      case 'dimension': if(draftPts.length===0) setDraftPts([p]); else { const len=dist(draftPts[0]!,p); commitShape(makeShape({...base,kind:'dimension',layerId:'dimensions',name:'Dimension',points:[draftPts[0]!,p],text:`${len.toFixed(0)}`,stroke:'#b45309'})); setDraftPts([]); } break;
       case 'text': { const s=makeShape({...base,kind:'text',layerId:'text',name:'Text',points:[p,{x:p.x+80,y:p.y}],text:'New text'}); commitShape(s); } break;
       case 'hatch': {
         if(draftPts.length===0){ const tgt=findHatchTarget(project.shapes,p); if(tgt){ const pat=`url(#${hatchPat})`; update(pr=>({...pr,shapes:pr.shapes.map(x=>x.id===tgt.id?{...x,kind:'hatch' as const,fill:pat}:x)})); setSelId(tgt.id); notify(`Hatched “${tgt.name}” with ${hatchPat.replace('hatch-','')} pattern. Click inside another closed shape to hatch it too.`); break; } }
         setDraftPts(prev=>[...prev,p]); break; }
       case 'polyline': case 'polygon': case 'bezier': case 'leader': setDraftPts(prev=>[...prev,p]); break;
-      case 'arc': { const np=[...draftPts,p]; setDraftPts(np); if(np.length===3){ const c=np[0],r=dist(c,np[1]); commitShape(makeShape({...base,kind:'arc',name:'Arc',points:[c,{x:r,y:0},np[1],np[2]]})); setDraftPts([]); } } break;
+      case 'arc': { const np=[...draftPts,p]; setDraftPts(np); if(np.length===3){ const c=np[0]!,r=dist(c,np[1]!); commitShape(makeShape({...base,kind:'arc',name:'Arc',points:[c,{x:r,y:0},np[1]!,np[2]!]})); setDraftPts([]); } } break;
       case 'freehand': case 'pencil': { dragRef.current={mode:'freehand',start:p,orig:null,nodeIdx:-1,shapeId:''}; setDraftPts([p]); } break;
     }
   };
   const onMove=(e:React.PointerEvent)=>{
     if(pointersRef.current.has(e.pointerId)) pointersRef.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    if(pointersRef.current.size>=2&&pinchRef.current){ const pts=[...pointersRef.current.values()]; const d=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y); const cx=(pts[0].x+pts[1].x)/2, cy=(pts[0].y+pts[1].y)/2; const pr=pinchRef.current; if(pr.d>0&&d>0){ const svg=svgRef.current; const rect=svg?.getBoundingClientRect(); const scale=(rect? rect.width/ (1600/Math.max(0.05,view.k)) : 1); setView(v=>{ const nk=Math.max(0.05,Math.min(8,v.k*(d/pr.d))); return {x:v.x+(cx-pr.cx)/Math.max(0.05,v.k)*0.6, y:v.y+(cy-pr.cy)/Math.max(0.05,v.k)*0.6, k:nk}; }); } pinchRef.current={d,cx,cy}; return; }
+    if(pointersRef.current.size>=2&&pinchRef.current){ const pts=[...pointersRef.current.values()]; const d=Math.hypot(pts[0]!.x-pts[1]!.x,pts[0]!.y-pts[1]!.y); const cx=(pts[0]!.x+pts[1]!.x)/2, cy=(pts[0]!.y+pts[1]!.y)/2; const pr=pinchRef.current; if(pr.d>0&&d>0){ const svg=svgRef.current; const rect=svg?.getBoundingClientRect(); const scale=(rect? rect.width/ (1600/Math.max(0.05,view.k)) : 1); setView(v=>{ const nk=Math.max(0.05,Math.min(8,v.k*(d/pr.d))); return {x:v.x+(cx-pr.cx)/Math.max(0.05,v.k)*0.6, y:v.y+(cy-pr.cy)/Math.max(0.05,v.k)*0.6, k:nk}; }); } pinchRef.current={d,cx,cy}; return; }
     const raw=toWorld(e); let p=snapped(raw); if(tool==='pencil') p=raw; setCursor(p);
     if(e.pointerType==='touch' && dragRef.current && ['node','move','transform','rotate'].includes(dragRef.current.mode)) setLoupe({cx:e.clientX,cy:e.clientY,wx:p.x,wy:p.y});
     const drag=dragRef.current;
     if(drag?.mode==='pan'){ setView(v=>({...v,x:v.x+(raw.x-drag.start.x),y:v.y+(raw.y-drag.start.y)})); drag.start=raw; return; }
     if((drag?.mode==='transform'||drag?.mode==='rotate')&&drag.origAll&&drag.center){
       const c=drag.center; const origAll=drag.origAll; const ids=drag.selIds||Object.keys(origAll);
-      if(drag.mode==='rotate'){ let dAng=Math.atan2(p.y-c.y,p.x-c.x)-(drag.startAng||0); if(e.shiftKey){ const step=Math.PI/4; dAng=Math.round(dAng/step)*step; } const deg=dAng*180/Math.PI; live(pr=>({...pr,shapes:pr.shapes.map(sh=>{ const o=origAll[sh.id]; if(!o) return sh; return {...sh,points:rotatePts(o.points,deg,c)}; })})); }
+      if(drag.mode==='rotate'){ let dAng=Math.atan2(p.y-c.y,p.x-c.x)-(drag.startAng||0); if(e.shiftKey){ const step=Math.PI/4; dAng=Math.round(dAng/step)*step; } const deg=dAng*180/Math.PI; live(pr=>({...pr,shapes:pr.shapes.map(sh=>{ const o=origAll[sh.id]!; if(!o) return sh; return {...sh,points:rotatePts(o.points,deg,c)}; })})); }
       else { const oc=drag.origCorner||c; const opp={x: oc.x===c.x? oc.x : (Math.abs(oc.x-c.x)<1? c.x : 2*c.x-oc.x), y: oc.y===c.y? oc.y : (Math.abs(oc.y-c.y)<1? c.y : 2*c.y-oc.y)};
         let sx=(p.x-opp.x)/Math.max(1e-9,(oc.x-opp.x)||1e-9), sy=(p.y-opp.y)/Math.max(1e-9,(oc.y-opp.y)||1e-9);
         const hnd=drag.handle||'se';
@@ -198,14 +198,14 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
         else if(e.shiftKey && hnd.length===2){ const m=(Math.abs(sx)+Math.abs(sy))/2; sx=Math.sign(sx||1)*m; sy=Math.sign(sy||1)*m; }
         if(!hnd.includes('e')&&!hnd.includes('w')) sx=1; if(!hnd.includes('n')&&!hnd.includes('s')) sy=1;
         if(hnd==='n'||hnd==='s') sx=1; if(hnd==='e'||hnd==='w') sy=1;
-        live(pr=>({...pr,shapes:pr.shapes.map(sh=>{ const o=origAll[sh.id]; if(!o) return sh; return {...sh,points:o.points.map(q=>({x:opp.x+(q.x-opp.x)*sx, y:opp.y+(q.y-opp.y)*sy}))}; })}));
+        live(pr=>({...pr,shapes:pr.shapes.map(sh=>{ const o=origAll[sh.id]!; if(!o) return sh; return {...sh,points:o.points.map(q=>({x:opp.x+(q.x-opp.x)*sx, y:opp.y+(q.y-opp.y)*sy}))}; })}));
       }
       return; }
     if(drag?.mode==='move'&&drag.orig){ const dx=p.x-drag.start.x, dy=p.y-drag.start.y; const ids=drag.selIds&&drag.selIds.length?drag.selIds:[drag.shapeId]; live(pr=>({...pr,shapes:pr.shapes.map(s=>{ if(!ids.includes(s.id)) return s; const o=drag.origAll?.[s.id]||drag.orig!; return {...s,points:o.points.map(q=>({x:q.x+dx,y:q.y+dy}))}; })})); return; }
     if(drag?.mode==='node'&&drag.orig){ live(pr=>({...pr,shapes:pr.shapes.map(s=>{ if(s.id!==drag.shapeId) return s; const pts=s.points.map((q,i)=> i===drag.nodeIdx? {...p}:q); return {...s,points:pts}; })})); return; }
     if(drag?.mode==='marquee'){ setMarquee(m=> m? {...m,x2:p.x,y2:p.y}: {x1:drag.start.x,y1:drag.start.y,x2:p.x,y2:p.y}); return; }
-    if(drag?.mode==='eraser'){ if(dist(p,drag.start)>14/view.k){ drag.start=p; for(let i2=project.shapes.length-1;i2>=0;i2--){ if(hitTest(project.shapes[i2],p,18/view.k)){ const id2=project.shapes[i2].id; update(pr=>({...pr,shapes:pr.shapes.filter(x=>x.id!==id2)})); break; } } } return; }
-    if(drag?.mode==='freehand'){ setDraftPts(prev=> prev.length===0||dist(prev[prev.length-1],p)>(tool==='pencil'?4:2)? [...prev,p]:prev); return; }
+    if(drag?.mode==='eraser'){ if(dist(p,drag.start)>14/view.k){ drag.start=p; for(let i2=project.shapes.length-1;i2>=0;i2--){ if(hitTest(project.shapes[i2]!,p,18/view.k)){ const id2=project.shapes[i2]!.id; update(pr=>({...pr,shapes:pr.shapes.filter(x=>x.id!==id2)})); break; } } } return; }
+    if(drag?.mode==='freehand'){ setDraftPts(prev=> prev.length===0||dist(prev[prev.length-1]!,p)>(tool==='pencil'?4:2)? [...prev,p]:prev); return; }
   };
   const onUp=(e:React.PointerEvent)=>{
     if(longPressRef.current) clearTimeout(longPressRef.current);
@@ -218,10 +218,10 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
     setDraftPts(prev=> drag?.mode==='freehand'? []:prev);
   };
   const fitView=()=>{ const pts=project.shapes.flatMap(sh=>sh.points); if(pts.length<2) return; const b=bbox(pts); const w=Math.max(200,b.x2-b.x1), h=Math.max(200,b.y2-b.y1); const k=Math.max(0.02,Math.min(2.5,Math.min(1500/w,920/h))); setView({x:b.x1-w*0.06,y:b.y1-h*0.06,k}); };
-  const onDouble=()=>{ if(!draftPts.length&&tool==='select'){ for(let i=project.shapes.length-1;i>=0;i--){ const sh=project.shapes[i]; if(sh.kind==='text'&&hitTest(sh,cursor,20/view.k)){ setSelId(sh.id); setInspectorOpen(true); setTimeout(()=>{ document.getElementById('draw-text-edit')?.focus(); },60); notify('Editing text — type in the Properties panel.'); return; } } }
+  const onDouble=()=>{ if(!draftPts.length&&tool==='select'){ for(let i=project.shapes.length-1;i>=0;i--){ const sh=project.shapes[i]!; if(sh.kind==='text'&&hitTest(sh,cursor,20/view.k)){ setSelId(sh.id); setInspectorOpen(true); setTimeout(()=>{ document.getElementById('draw-text-edit')?.focus(); },60); notify('Editing text — type in the Properties panel.'); return; } } }
     if(!draftPts.length&&(tool==='select'||tool==='pan')){ fitView(); return; }
     if(tool==='node'&&sel){ const idx=sel.points.findIndex(q=>dist(q,cursor)<16/Math.max(0.2,view.k)); if(idx>=0&&sel.points.length>2){ mutateSel(x=>({...x,points:x.points.filter((_,i)=>i!==idx)})); notify('Node deleted. Undo to restore.'); return; } }
-    if(['polyline','polygon','bezier','leader','hatch'].includes(tool)&&draftPts.length>=2){ const base={layerId:activeLayer,stroke,strokeWidthMm:weight,fill: tool==='hatch'?`url(#${hatchPat})`:(tool==='polygon'?fill:'none'),dash:DASHES[dashName]||''}; const kind= tool==='polygon'?'polygon': tool==='hatch'?'hatch': tool==='leader'?'leader':'polyline'; if(tool==='bezier'){ commitShape(makeShape({...base,kind:'path',name:'Bezier path',points:draftPts})); } else commitShape(makeShape({...base,kind:kind as any,name:kind,points:draftPts,text: tool==='leader'?'Note':undefined})); setDraftPts([]); } };
+    if(['polyline','polygon','bezier','leader','hatch'].includes(tool)&&draftPts.length>=2){ const base={layerId:activeLayer,stroke,strokeWidthMm:weight,fill: tool==='hatch'?`url(#${hatchPat})`:(tool==='polygon'?fill:'none'),dash:DASHES[dashName]!||''}; const kind= tool==='polygon'?'polygon': tool==='hatch'?'hatch': tool==='leader'?'leader':'polyline'; if(tool==='bezier'){ commitShape(makeShape({...base,kind:'path',name:'Bezier path',points:draftPts})); } else commitShape(makeShape({...base,kind:kind as any,name:kind,points:draftPts,text: tool==='leader'?'Note':undefined})); setDraftPts([]); } };
   const onWheel=(e:React.WheelEvent)=>{ const f=e.deltaY<0?1.12:0.89; setView(v=>({x:v.x* f,y:v.y*f,k:Math.max(0.05,Math.min(8,v.k*f))})); };
 
   const mutateSel=(fn:(s:Shape)=>Shape)=>{ if(!selIds.length) return; update(p=>({...p,shapes:p.shapes.map(s=>selIds.includes(s.id)?fn(s):s)})); };
@@ -242,15 +242,15 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   };
   const trimSel=()=>{ if(!sel) return; const others=project.shapes.filter(o=>o.id!==sel.id).map(o=>o.points); const cut=trimPath(sel.points,others); if(!cut) return notify('Trim: no crossing line found — draw another shape crossing this one, then Trim. Nothing changed.'); mutateSel(x=>({...x,points:cut})); notify('Trimmed at the crossing line. Undo to restore.'); };
   const extendSel=()=>{ if(!sel) return; const others=project.shapes.filter(o=>o.id!==sel.id).map(o=>o.points); const ext=extendPath(sel.points,others); if(!ext) return notify('Extend: the last segment direction does not meet another shape. Nothing changed.'); mutateSel(x=>({...x,points:ext})); notify('Extended to the next line. Undo to restore.'); };
-  const alignSel=(mode:'left'|'centerX'|'right'|'top'|'middleY'|'bottom')=>{ if(selIds.length<2) return notify('Select at least 2 shapes (Shift-click) to align them.'); const selShapes=project.shapes.filter(x=>selIds.includes(x.id)); const boxes=selShapes.map(x=>bbox(x.points)); const deltas=alignDeltas(boxes,mode); update(pr=>({...pr,shapes:pr.shapes.map(sh=>{ const i=selShapes.findIndex(x=>x.id===sh.id); if(i<0) return sh; const d=deltas[i]; return {...sh,points:sh.points.map(q=>({x:q.x+d.dx,y:q.y+d.dy}))}; })})); notify('Aligned '+mode+'. Undo to restore.'); };
+  const alignSel=(mode:'left'|'centerX'|'right'|'top'|'middleY'|'bottom')=>{ if(selIds.length<2) return notify('Select at least 2 shapes (Shift-click) to align them.'); const selShapes=project.shapes.filter(x=>selIds.includes(x.id)); const boxes=selShapes.map(x=>bbox(x.points)); const deltas=alignDeltas(boxes,mode); update(pr=>({...pr,shapes:pr.shapes.map(sh=>{ const i=selShapes.findIndex(x=>x.id===sh.id); if(i<0) return sh; const d=deltas[i]!; return {...sh,points:sh.points.map(q=>({x:q.x+d.dx,y:q.y+d.dy}))}; })})); notify('Aligned '+mode+'. Undo to restore.'); };
   const filletSel=()=>{ if(!sel) return; const pts = sel.kind==='rect'? (()=>{ const b=bbox(sel.points); return [{x:b.x1,y:b.y1},{x:b.x2,y:b.y1},{x:b.x2,y:b.y2},{x:b.x1,y:b.y2}]; })() : sel.points; const closed=sel.kind==='rect'||sel.kind==='polygon'||sel.kind==='hatch'; const out=filletPath(pts,Math.max(1,filletR),closed); if(out.length<3) return notify('Fillet needs a path with corners.'); mutateSel(x=>({...x,kind: closed? 'polygon' as const : x.kind, points:out})); notify('Corners filleted at R'+filletR+' mm. Undo to restore.'); };
-  const joinSel=()=>{ const ids=selIds.length>=2? selIds: project.shapes.filter(x=>x.id!==sel?.id).slice(0,1).map(x=>x.id); const a=project.shapes.find(x=>x.id===selIds[0]); const b=project.shapes.find(x=>x.id===(selIds[1]||ids[0])); if(!a||!b||a.id===b.id) return notify('Join: select the path plus one more shape (Shift-click), then Join.'); const merged=joinPaths(a.points,b.points); if(!merged) return notify('Join needs two open paths with at least 2 points each.'); update(p=>({...p,shapes:[...p.shapes.filter(x=>x.id!==a.id&&x.id!==b.id), makeShape({...a,id:uid(),name:a.name+' joined',points:merged})]})); setSelIds([]); notify('Paths joined at their closest ends. Undo to restore.'); };
-  const splitSel=()=>{ if(!sel) return; const parts=splitPath(sel.points); if(!parts) return notify('Split needs a path with at least 4 points.'); const s1=makeShape({...sel,id:uid(),name:sel.name+' A',points:parts[0]}); const s2=makeShape({...sel,id:uid(),name:sel.name+' B',points:parts[1]}); update(p=>({...p,shapes:[...p.shapes.filter(x=>x.id!==sel.id),s1,s2]})); setSelIds([s1.id,s2.id]); notify('Path split into two at its middle point.'); };
+  const joinSel=()=>{ const ids=selIds.length>=2? selIds: project.shapes.filter(x=>x.id!==sel?.id).slice(0,1).map(x=>x.id); const a=project.shapes.find(x=>x.id===selIds[0]!); const b=project.shapes.find(x=>x.id===(selIds[1]!||ids[0]!)); if(!a||!b||a.id===b.id) return notify('Join: select the path plus one more shape (Shift-click), then Join.'); const merged=joinPaths(a.points,b.points); if(!merged) return notify('Join needs two open paths with at least 2 points each.'); update(p=>({...p,shapes:[...p.shapes.filter(x=>x.id!==a.id&&x.id!==b.id), makeShape({...a,id:uid(),name:a.name+' joined',points:merged})]})); setSelIds([]); notify('Paths joined at their closest ends. Undo to restore.'); };
+  const splitSel=()=>{ if(!sel) return; const parts=splitPath(sel.points); if(!parts) return notify('Split needs a path with at least 4 points.'); const s1=makeShape({...sel,id:uid(),name:sel.name+' A',points:parts[0]!}); const s2=makeShape({...sel,id:uid(),name:sel.name+' B',points:parts[1]!}); update(p=>({...p,shapes:[...p.shapes.filter(x=>x.id!==sel.id),s1,s2]})); setSelIds([s1.id,s2.id]); notify('Path split into two at its middle point.'); };
   const ringOf=(sh:Shape): [number,number][][]|null=>{
     const pts = sh.kind==='rect' ? (()=>{ const b=bbox(sh.points); return [[b.x1,b.y1],[b.x2,b.y1],[b.x2,b.y2],[b.x1,b.y2]] as [number,number][]; })()
       : (sh.kind==='polygon'||sh.kind==='hatch'||sh.kind==='path') && sh.points.length>=3 ? sh.points.map(q=>[q.x,q.y] as [number,number]) : null;
     if(!pts) return null;
-    const ring=[...pts, pts[0]] as [number,number][];
+    const ring=[...pts, pts[0]!] as [number,number][];
     return [ring];
   };
   const booleanOp=async(op:string)=>{
@@ -267,14 +267,14 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
       if(!res||!res.length) return notify(`Boolean ${op} produced no area (shapes may only touch at an edge). Originals kept.`);
       const newShapes=res.flatMap((poly:any,pi:number)=> poly.map((ring:any,ri:number)=> makeShape({kind:'polygon',layerId:sel.layerId,name:`${op} ${pi+1}.${ri+1}`,points:ring.slice(0,-1).map(([x,y]:[number,number])=>({x,y})),stroke:sel.stroke,strokeWidthMm:sel.strokeWidthMm,fill:sel.fill==='none'?'#e2e8f0':sel.fill}))).filter((x:any)=>x.points.length>=3);
       update(p=>({...p,shapes:[...p.shapes.filter(x=>x.id!==sel.id&&x.id!==other.id),...newShapes]}));
-      setSelId(newShapes[0]?.id||null);
+      setSelId(newShapes[0]!?.id||null);
       notify(`Boolean ${op} applied: “${sel.name}” ${op} “${other.name}” → ${newShapes.length} shape(s). Undo to restore.`); 
     }catch(e:any){ notify(`Boolean failed (${e?.message||'invalid/self-intersecting polygon'}). Originals kept — simplify the shapes and retry.`); }
   };
 
   const onKey=(e:React.KeyboardEvent)=>{ const typing=e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.target instanceof HTMLSelectElement;
     if(!typing && draftPts.length && /^[0-9.]$/.test(e.key)){ setTypedDist(v=>v+e.key); return; }
-    if(!typing && e.key==='Enter' && typedDist){ const v=parseFloat(typedDist); setTypedDist(''); if(isFinite(v)&&v>0&&draftPts.length){ const base=draftPts[draftPts.length-1]; let dx=cursor.x-base.x, dy=cursor.y-base.y; const l=Math.hypot(dx,dy); if(l<1e-6){dx=1;dy=0;}else{dx/=l;dy/=l;} feedPoint({x:base.x+dx*v,y:base.y+dy*v}); notify('Point placed at '+v+' mm (typed distance).'); } return; }
+    if(!typing && e.key==='Enter' && typedDist){ const v=parseFloat(typedDist); setTypedDist(''); if(isFinite(v)&&v>0&&draftPts.length){ const base=draftPts[draftPts.length-1]!; let dx=cursor.x-base.x, dy=cursor.y-base.y; const l=Math.hypot(dx,dy); if(l<1e-6){dx=1;dy=0;}else{dx/=l;dy/=l;} feedPoint({x:base.x+dx*v,y:base.y+dy*v}); notify('Point placed at '+v+' mm (typed distance).'); } return; }
     if(e.key==='Backspace'&&typedDist&&!typing){ setTypedDist(v=>v.slice(0,-1)); return; }
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'&&!typing){ e.preventDefault(); setSelIds(project.shapes.map(x=>x.id)); notify('All shapes selected.'); return; }
     if((e.key==='Delete'||e.key==='Backspace')&&sel && !typing){ e.preventDefault(); delSel(); } if(e.key==='Enter') onDouble(); if(e.key==='Escape'){ setDraftPts([]); setTypedDist(''); setSelId(null);} };
@@ -300,7 +300,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
         <button className={`icon-btn ${inspectorOpen?'active':''}`} style={{minHeight:52}} onClick={()=>setInspectorOpen(v=>!v)} aria-pressed={inspectorOpen} title="Properties panel (appears when you select something)">☰ Properties</button>
       </div>
       {moreOpen && <div className="toolbar draw-toolbar more-sheet no-print" role="toolbar" aria-label="All drawing tools">
-        {TOOLS.filter(t=> mode==='advanced' || ['select','line','rect','circle','ellipse','pencil','eraser','fill','join','text','measure'].includes(t.id) || mode!=='beginner').map((t,ti,arr)=>{ const grp=TOOL_GROUP[t.id]||''; const prevGrp=ti>0? (TOOL_GROUP[arr[ti-1].id]||''):''; return (<>{grp!==prevGrp && <span className="tool-group-label" aria-hidden>{grp}</span>}
+        {TOOLS.filter(t=> mode==='advanced' || ['select','line','rect','circle','ellipse','pencil','eraser','fill','join','text','measure'].includes(t.id) || mode!=='beginner').map((t,ti,arr)=>{ const grp=TOOL_GROUP[t.id]!||''; const prevGrp=ti>0? (TOOL_GROUP[arr[ti-1]!.id]||''):''; return (<>{grp!==prevGrp && <span className="tool-group-label" aria-hidden>{grp}</span>}
           <span key={t.id} style={{display:'inline-flex',gap:2}}><button className={`icon-btn ${tool===t.id?'active':''}`} title={`${t.label} — ${t.hint}`} aria-pressed={tool===t.id} onClick={()=>{ setTool(t.id); setDraftPts([]); try{ navigator.vibrate?.(8); }catch{} }}>{t.icon} {tr('tool.'+t.id)}</button><button className="icon-btn" style={{padding:'7px 8px'}} aria-label={`Favourite ${t.label}`} aria-pressed={favTools.includes(t.id)} title={favTools.includes(t.id)?'Remove from favourites':'Add to favourites ★'} onClick={()=>toggleFav(t.id)}>{favTools.includes(t.id)?'★':'☆'}</button></span></>); })}
         <span className="spacer"/>
         <label style={{margin:0}}>Layer
@@ -320,7 +320,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
         <span className="row" style={{gap:4}} role="group" aria-label="Numeric coordinate entry">
           <input aria-label="Point X in millimetres" type="number" placeholder="X mm" value={numPt.x} onChange={e=>setNumPt(s2=>({...s2,x:e.target.value}))} style={{width:86}}/>
           <input aria-label="Point Y in millimetres" type="number" placeholder="Y mm" value={numPt.y} onChange={e=>setNumPt(s2=>({...s2,y:e.target.value}))} style={{width:86}}/>
-          <button className="btn small secondary" onClick={()=>{ const x=parseFloat(numPt.x), y=parseFloat(numPt.y); if(!isFinite(x)||!isFinite(y)) return notify('Enter X and Y numbers first.'); const pt={x,y}; setCursor(pt); if(selIds.length&&tool==='select'){ const sel0=project.shapes.find(z=>z.id===selIds[0]); if(sel0){ const b=bbox(sel0.points); const dx=pt.x-(b.x1+b.x2)/2, dy=pt.y-(b.y1+b.y2)/2; update(pr=>({...pr,shapes:pr.shapes.map(z=>selIds.includes(z.id)?{...z,points:z.points.map(q=>({x:q.x+dx,y:q.y+dy}))}:z)})); notify('Selection moved to that centre point.'); return; } } setDraftPts(prev=>[...prev,pt]); notify(`Point (${x}, ${y}) set — click the next point visually to finish the shape.`); }}>Set point / move here</button>
+          <button className="btn small secondary" onClick={()=>{ const x=parseFloat(numPt.x), y=parseFloat(numPt.y); if(!isFinite(x)||!isFinite(y)) return notify('Enter X and Y numbers first.'); const pt={x,y}; setCursor(pt); if(selIds.length&&tool==='select'){ const sel0=project.shapes.find(z=>z.id===selIds[0]!); if(sel0){ const b=bbox(sel0.points); const dx=pt.x-(b.x1+b.x2)/2, dy=pt.y-(b.y1+b.y2)/2; update(pr=>({...pr,shapes:pr.shapes.map(z=>selIds.includes(z.id)?{...z,points:z.points.map(q=>({x:q.x+dx,y:q.y+dy}))}:z)})); notify('Selection moved to that centre point.'); return; } } setDraftPts(prev=>[...prev,pt]); notify(`Point (${x}, ${y}) set — click the next point visually to finish the shape.`); }}>Set point / move here</button>
         </span>
         <select aria-label="Line pattern" value={dashName} onChange={e=>setDashName(e.target.value)} style={{width:120}}>{Object.keys(DASHES).map(d=><option key={d}>{d}</option>)}</select>
         {tool==='hatch' && <select aria-label="Hatch pattern for flood pick" value={hatchPat} onChange={e=>setHatchPat(e.target.value)} style={{width:150}} title="Click inside a closed shape to flood-fill it with this pattern">
@@ -331,7 +331,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
         <span className="muted small" style={{fontWeight:700}}>Selected: {sel.name}</span>
         <label style={{margin:0}}>Stroke<input type="color" value={sel.stroke.startsWith('#')?sel.stroke:'#111827'} onChange={e=>mutateSel(x=>({...x,stroke:e.target.value}))} style={{width:38,height:30,padding:1,marginLeft:6}}/></label>
         <label style={{margin:0}}>Weight<select value={sel.strokeWidthMm} onChange={e=>mutateSel(x=>({...x,strokeWidthMm:+e.target.value}))} style={{width:84,marginLeft:6}}>{LINE_WEIGHTS.map(w=><option key={w} value={w}>{w} mm</option>)}</select></label>
-        <label style={{margin:0}}>Dash<select value={Object.entries(DASHES).find(([,v])=>v===sel.dash)?.[0]||'Continuous'} onChange={e=>mutateSel(x=>({...x,dash:DASHES[e.target.value]}))} style={{width:120,marginLeft:6}}>{Object.keys(DASHES).map(d=><option key={d}>{d}</option>)}</select></label>
+        <label style={{margin:0}}>Dash<select value={Object.entries(DASHES).find(([,v])=>v===sel.dash)?.[0]||'Continuous'} onChange={e=>mutateSel(x=>({...x,dash:DASHES[e.target.value]!}))} style={{width:120,marginLeft:6}}>{Object.keys(DASHES).map(d=><option key={d}>{d}</option>)}</select></label>
         <label style={{margin:0}}>Opacity<input type="range" min={0.1} max={1} step={0.05} value={sel.opacity??1} onChange={e=>mutateSel(x=>({...x,opacity:+e.target.value}))} style={{width:110,marginLeft:6}}/></label>
         {sel.kind==='text' && <><label style={{margin:0}}>Size<select value={sel.fontSizeMm||3.5} onChange={e=>mutateSel(x=>({...x,fontSizeMm:+e.target.value}))} style={{width:84,marginLeft:6}}>{[2,2.5,3,3.5,5,7,10].map(v=><option key={v} value={v}>{v} mm</option>)}</select></label><label style={{margin:0}}>Align<select value={sel.textAlign||'left'} onChange={e=>mutateSel(x=>({...x,textAlign:e.target.value as any}))} style={{width:96,marginLeft:6}}><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select></label></>}
       </div>}
@@ -346,7 +346,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
       <div style={{display:'grid',gridTemplateColumns: inspectorOpen? '1fr 300px':'1fr',gap:14}} className="vec-grid">
         <div className="canvas-wrap">
           <svg ref={svgRef} viewBox={`${view.x} ${view.y} ${vbW} ${vbH}`} width="100%" height={560} style={{background:'var(--surface)',cursor: tool==='pan'?'grab':'crosshair',height:'min(560px,58dvh)'}}
-            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={e=>{ pointersRef.current.delete(e.pointerId); if(pointersRef.current.size<2) pinchRef.current=null; if(longPressRef.current) clearTimeout(longPressRef.current); }} onDoubleClick={onDouble} onWheel={onWheel} onContextMenu={e=>{ e.preventDefault(); const w=toWorld(e); for(let i=project.shapes.length-1;i>=0;i--){ if(hitTest(project.shapes[i],w,10/view.k)){ setSelId(project.shapes[i].id); const r=svgRef.current?.getBoundingClientRect(); setCtxMenu({x:e.clientX-(r?.left||0),y:e.clientY-(r?.top||0),id:project.shapes[i].id}); return; } } setCtxMenu(null); }} role="img" aria-label="Drawing canvas">
+            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={e=>{ pointersRef.current.delete(e.pointerId); if(pointersRef.current.size<2) pinchRef.current=null; if(longPressRef.current) clearTimeout(longPressRef.current); }} onDoubleClick={onDouble} onWheel={onWheel} onContextMenu={e=>{ e.preventDefault(); const w=toWorld(e); for(let i=project.shapes.length-1;i>=0;i--){ if(hitTest(project.shapes[i]!,w,10/view.k)){ setSelId(project.shapes[i]!.id); const r=svgRef.current?.getBoundingClientRect(); setCtxMenu({x:e.clientX-(r?.left||0),y:e.clientY-(r?.top||0),id:project.shapes[i]!.id}); return; } } setCtxMenu(null); }} role="img" aria-label="Drawing canvas">
             <defs>
               <pattern id="gridp" width="100" height="100" patternUnits="userSpaceOnUse"><path d="M100 0H0V100" fill="none" stroke="var(--gridline)" strokeWidth="1"/></pattern>
               <pattern id="hatch-brick" width="40" height="20" patternUnits="userSpaceOnUse"><path d="M0 10H40 M20 0V10 M0 20V10 M40 10V20" stroke="#374151" strokeWidth="1" fill="none"/></pattern>
@@ -369,8 +369,8 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
                 <g dangerouslySetInnerHTML={{__html: shapeToSvg(renderShape,1/view.k*1.6)}} />
                 {isSel && <rect x={b.x1-15} y={b.y1-15} width={Math.max(20,b.x2-b.x1+30)} height={Math.max(20,b.y2-b.y1+30)} fill="none" stroke="#B4552D" strokeWidth={2/view.k} strokeDasharray="8 4"/>}
                 {isSel && tool==='node' && s.points.map((q,i)=><circle key={i} cx={q.x} cy={q.y} r={16/view.k+5} fill="#fff" stroke="#B4552D" strokeWidth={2/view.k}/>)}
-                {(s.kind==='line'||s.kind==='polyline'||s.kind==='path'||s.kind==='arc') && s.points.length>=2 && <g pointerEvents="none">{[s.points[0],s.points[s.points.length-1]].map((q,qi)=><circle key={qi} cx={q.x} cy={q.y} r={(tool==='join'||draftPts.length? 13:8)/view.k+3} fill={(tool==='join'||draftPts.length)? '#B4552D':'#ffffff'} stroke="#B4552D" strokeWidth={2.2/view.k}/>)}</g>}
-                {isSel && joinFirst?.id===s.id && <circle cx={(joinFirst.end==='start'? s.points[0]: s.points[s.points.length-1]).x} cy={(joinFirst.end==='start'? s.points[0]: s.points[s.points.length-1]).y} r={20/view.k+6} fill="none" stroke="#B4552D" strokeWidth={3/view.k}/>}
+                {(s.kind==='line'||s.kind==='polyline'||s.kind==='path'||s.kind==='arc') && s.points.length>=2 && <g pointerEvents="none">{[s.points[0]!,s.points[s.points.length-1]!].map((q,qi)=><circle key={qi} cx={q.x} cy={q.y} r={(tool==='join'||draftPts.length? 13:8)/view.k+3} fill={(tool==='join'||draftPts.length)? '#B4552D':'#ffffff'} stroke="#B4552D" strokeWidth={2.2/view.k}/>)}</g>}
+                {isSel && joinFirst?.id===s.id && <circle cx={(joinFirst.end==='start'? s.points[0]!: s.points[s.points.length-1]!).x} cy={(joinFirst.end==='start'? s.points[0]!: s.points[s.points.length-1]!).y} r={20/view.k+6} fill="none" stroke="#B4552D" strokeWidth={3/view.k}/>}
               </g>;
             })}
             </g>; })}
@@ -378,8 +378,8 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
 {tool==='select' && selIds.length>0 && (()=>{ const selSh=project.shapes.filter(x=>selIds.includes(x.id)); if(!selSh.length) return null; const bb=bbox(selSh.flatMap(x=>x.points)); const cx=(bb.x1+bb.x2)/2, cy=(bb.y1+bb.y2)/2; const hs:Vec[]=[{x:bb.x1,y:bb.y1},{x:cx,y:bb.y1},{x:bb.x2,y:bb.y1},{x:bb.x2,y:cy},{x:bb.x2,y:bb.y2},{x:cx,y:bb.y2},{x:bb.x1,y:bb.y2},{x:bb.x1,y:cy}]; const rot={x:cx,y:bb.y1-46/view.k-14};
         return <g pointerEvents="none"><rect x={bb.x1} y={bb.y1} width={Math.max(10,bb.x2-bb.x1)} height={Math.max(10,bb.y2-bb.y1)} fill="none" stroke="#B4552D" strokeWidth={1.6/view.k}/><line x1={cx} y1={bb.y1} x2={rot.x} y2={rot.y} stroke="#B4552D" strokeWidth={1.6/view.k}/><circle cx={rot.x} cy={rot.y} r={11/view.k+4} fill="#fff" stroke="#B4552D" strokeWidth={2/view.k}/><text x={rot.x} y={rot.y+5/view.k+2} textAnchor="middle" fontSize={13/view.k+3} fill="#B4552D" fontWeight="700">↻</text>{hs.map((h,i)=><rect key={i} x={h.x-(8/view.k+2)} y={h.y-(8/view.k+2)} width={(8/view.k+2)*2} height={(8/view.k+2)*2} fill="#fff" stroke="#B4552D" strokeWidth={1.8/view.k}/>)}</g>; })()}
             {previewDraft && <g dangerouslySetInnerHTML={{__html: shapeToSvg(previewDraft)}}/>}
-            {draftPts.length>0 && (tool==='line'||tool==='polyline'||tool==='rect'||tool==='dimension'||tool==='measure'||tool==='circle'||tool==='polygon'||tool==='ellipse') && (()=>{ const a=draftPts[draftPts.length-1]; const d=dist(a,cursor); const ang=((Math.atan2(-(cursor.y-a.y),cursor.x-a.x)*180/Math.PI)+360)%360; const label=`${d.toFixed(0)} mm · ${ang.toFixed(0)}° · ${(d/scaleDen).toFixed(1)} on paper`; const fs2=Math.max(28,60/view.k*0.6); return <g pointerEvents="none"><rect x={cursor.x+18/view.k} y={cursor.y-44/view.k} width={label.length*fs2*0.62} height={fs2*1.7} rx={8/view.k} fill="#111827" opacity="0.92"/><text className="dyn-label" x={cursor.x+28/view.k} y={cursor.y-44/view.k+fs2*1.25} fontSize={fs2} fill="#ffffff" fontFamily="Inter,system-ui,sans-serif">{typedDist? typedDist+' mm ⏎' : label}</text></g>; })()}
-            {draftPts.length===1 && <circle cx={draftPts[0].x} cy={draftPts[0].y} r={5/view.k+2} fill="#f59e0b"/>}
+            {draftPts.length>0 && (tool==='line'||tool==='polyline'||tool==='rect'||tool==='dimension'||tool==='measure'||tool==='circle'||tool==='polygon'||tool==='ellipse') && (()=>{ const a=draftPts[draftPts.length-1]!; const d=dist(a,cursor); const ang=((Math.atan2(-(cursor.y-a.y),cursor.x-a.x)*180/Math.PI)+360)%360; const label=`${d.toFixed(0)} mm · ${ang.toFixed(0)}° · ${(d/scaleDen).toFixed(1)} on paper`; const fs2=Math.max(28,60/view.k*0.6); return <g pointerEvents="none"><rect x={cursor.x+18/view.k} y={cursor.y-44/view.k} width={label.length*fs2*0.62} height={fs2*1.7} rx={8/view.k} fill="#111827" opacity="0.92"/><text className="dyn-label" x={cursor.x+28/view.k} y={cursor.y-44/view.k+fs2*1.25} fontSize={fs2} fill="#ffffff" fontFamily="Inter,system-ui,sans-serif">{typedDist? typedDist+' mm ⏎' : label}</text></g>; })()}
+            {draftPts.length===1 && <circle cx={draftPts[0]!.x} cy={draftPts[0]!.y} r={5/view.k+2} fill="#f59e0b"/>}
             {marquee && <rect x={Math.min(marquee.x1,marquee.x2)} y={Math.min(marquee.y1,marquee.y2)} width={Math.abs(marquee.x2-marquee.x1)} height={Math.abs(marquee.y2-marquee.y1)} fill="rgba(180,85,45,0.10)" stroke="#B4552D" strokeWidth={2/view.k} strokeDasharray={`${10/view.k} ${6/view.k}`}/>}
             {snapKind && <circle cx={cursor.x} cy={cursor.y} r={16/view.k+5} fill="none" stroke="#dc2626" strokeWidth={2/view.k}/>}
           </svg>
@@ -401,7 +401,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
           <div className="statusbar" style={{position:'absolute',left:0,right:0,bottom:0}} role="status" aria-label="Drawing status">
             <span style={{color:'#B4552D',fontWeight:700}}>{tool==='join'? (joinFirst?'JOIN: pick second endpoint':'JOIN: pick first endpoint (glowing dot)') : draftPts.length? (typedDist? 'Length: '+typedDist+' mm — Enter to place' : 'Specify next point (or type distance + Enter)') : tool==='eraser'? 'ERASER: click/drag over shapes' : tool==='fill'? 'FILL: click inside a closed shape' : tool==='pencil'? 'PENCIL: draw freely' : 'Command: pick a tool, then click / drag'}</span>
             <span>Cursor <strong>{cursor.x.toFixed(0)}, {cursor.y.toFixed(0)} mm</strong></span>
-            <span>Real <strong>{draftPts.length? dist(draftPts[draftPts.length-1],cursor).toFixed(0):'0'} mm</strong> · Paper @ {project.scale} <strong>{draftPts.length? (dist(draftPts[draftPts.length-1],cursor)/scaleDen).toFixed(1):'0'} mm</strong></span>
+            <span>Real <strong>{draftPts.length? dist(draftPts[draftPts.length-1]!,cursor).toFixed(0):'0'} mm</strong> · Paper @ {project.scale} <strong>{draftPts.length? (dist(draftPts[draftPts.length-1]!,cursor)/scaleDen).toFixed(1):'0'} mm</strong></span>
             {snapKind && <span>Snap: <strong>{snapKind}</strong></span>}
             {typedDist && <span>Typed: <strong>{typedDist} mm ⏎</strong></span>}
             <span>Layer <strong>{project.layers.find(l=>l.id===activeLayer)?.name}</strong></span>
@@ -428,7 +428,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
           <div className="panel">
             <h4>{tr('draw.snapping')}</h4>
             {(['endpoint','midpoint','center','intersection','perpendicular','tangent'] as const).map(k=>(
-              <label key={k} style={{display:'flex',gap:8,alignItems:'center',textTransform:'capitalize'}}><input type="checkbox" style={{width:'auto'}} checked={(snap as any)[k]} onChange={e=>setSnap(s=>({...s,[k]:e.target.checked}))}/> {k}</label>
+              <label key={k} style={{display:'flex',gap:8,alignItems:'center',textTransform:'capitalize'}}><input type="checkbox" style={{width:'auto'}} checked={(snap as any)[k]!} onChange={e=>setSnap(s=>({...s,[k]:e.target.checked}))}/> {k}</label>
             ))}
             <label style={{display:'flex',gap:8,alignItems:'center'}}><input type="checkbox" style={{width:'auto'}} checked={showGrid} onChange={e=>setShowGrid(e.target.checked)}/> Show grid</label>
             <label>Grid size (mm)<select value={snap.grid} onChange={e=>setSnap(s=>({...s,grid:+e.target.value}))}>{[0,10,50,100,250,500].map(g=><option key={g} value={g}>{g===0?'Off':g+' mm'}</option>)}</select></label>
@@ -444,7 +444,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
               {sel.fill==='gradient' && <div className="grid3" style={{gap:8}}><div><label>Gradient from</label><input type="color" value={sel.gradFrom||'#f59e0b'} onChange={e=>mutateSel(x=>({...x,gradFrom:e.target.value}))}/></div><div><label>Gradient to</label><input type="color" value={sel.gradTo||'#0f766e'} onChange={e=>mutateSel(x=>({...x,gradTo:e.target.value}))}/></div><div><label>Angle °</label><input type="number" value={sel.gradAngle??90} onChange={e=>mutateSel(x=>({...x,gradAngle:+e.target.value}))}/></div></div>}
             <label style={{display:'flex',gap:8,alignItems:'center',marginTop:8}}><input type="checkbox" style={{width:'auto'}} checked={!!sel.shadow} onChange={e=>mutateSel(x=>({...x,shadow:e.target.checked}))}/> Drop shadow</label>
             <div><label>Opacity ({Math.round((sel.opacity??1)*100)}%)</label><input type="range" min={0.1} max={1} step={0.05} value={sel.opacity??1} onChange={e=>mutateSel(x=>({...x,opacity:+e.target.value}))}/></div>
-              <div><label>Pattern</label><select value={Object.entries(DASHES).find(([,v])=>v===sel.dash)?.[0]||'Continuous'} onChange={e=>mutateSel(s=>({...s,dash:DASHES[e.target.value]}))}>{Object.keys(DASHES).map(d=><option key={d}>{d}</option>)}</select>
+              <div><label>Pattern</label><select value={Object.entries(DASHES).find(([,v])=>v===sel.dash)?.[0]||'Continuous'} onChange={e=>mutateSel(s=>({...s,dash:DASHES[e.target.value]!}))}>{Object.keys(DASHES).map(d=><option key={d}>{d}</option>)}</select>
         {tool==='hatch' && <select aria-label="Hatch pattern for flood pick" value={hatchPat} onChange={e=>setHatchPat(e.target.value)} style={{width:150}} title="Click inside a closed shape to flood-fill it with this pattern">
           {['hatch-brick','hatch-concrete','hatch-earth','hatch-timber','hatch-glass','hatch-stone','hatch-insulation'].map(hp=><option key={hp} value={hp}>{hp.replace('hatch-','')}</option>)}</select>}</div>
             </div>
@@ -508,8 +508,8 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
                   <button className="icon-btn small" style={{padding:'2px 7px'}} onClick={()=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,visible:!x.visible}:x)}))} aria-label={`Toggle ${l.name}`}>{l.visible?'👁':'—'}</button>
                   <input type="color" aria-label={`Colour for layer ${l.name}`} value={l.color.startsWith('#')?l.color:'#111827'} onChange={e=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,color:e.target.value}:x)}))} style={{width:28,height:26,padding:1}}/>
                   <select aria-label={`Line weight for layer ${l.name}`} value={l.strokeWidthMm} onChange={e=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,strokeWidthMm:+e.target.value}:x)}))} style={{width:76,padding:'2px'}}>{[0.13,0.18,0.25,0.35,0.5,0.7,1].map(w=><option key={w} value={w}>{w}</option>)}</select>
-                  <button className="icon-btn small" style={{padding:'2px 6px'}} aria-label={`Move layer ${l.name} up`} disabled={idx===0} onClick={()=>update(p2=>{ const ls=[...p2.layers]; const j=ls.findIndex(x=>x.id===l.id); if(j>0){ [ls[j-1],ls[j]]=[ls[j],ls[j-1]]; } return {...p2,layers:ls}; })}>↑</button>
-                  <button className="icon-btn small" style={{padding:'2px 6px'}} aria-label={`Move layer ${l.name} down`} disabled={idx===project.layers.length-1} onClick={()=>update(p2=>{ const ls=[...p2.layers]; const j=ls.findIndex(x=>x.id===l.id); if(j<ls.length-1){ [ls[j+1],ls[j]]=[ls[j],ls[j+1]]; } return {...p2,layers:ls}; })}>↓</button>
+                  <button className="icon-btn small" style={{padding:'2px 6px'}} aria-label={`Move layer ${l.name} up`} disabled={idx===0} onClick={()=>update(p2=>{ const ls=[...p2.layers]; const j=ls.findIndex(x=>x.id===l.id); if(j>0){ [ls[j-1]!,ls[j]!]=[ls[j]!,ls[j-1]!]; } return {...p2,layers:ls}; })}>↑</button>
+                  <button className="icon-btn small" style={{padding:'2px 6px'}} aria-label={`Move layer ${l.name} down`} disabled={idx===project.layers.length-1} onClick={()=>update(p2=>{ const ls=[...p2.layers]; const j=ls.findIndex(x=>x.id===l.id); if(j<ls.length-1){ [ls[j+1]!,ls[j]!]=[ls[j]!,ls[j+1]!]; } return {...p2,layers:ls}; })}>↓</button>
                   <input value={l.name} aria-label={`Layer ${idx+1} name`} onChange={e=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,name:e.target.value}:x)}))} style={{flex:1,padding:'4px 8px'}}/>
                   <button className="icon-btn small" style={{padding:'2px 7px'}} onClick={()=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,locked:!x.locked}:x)}))} aria-label={`Lock ${l.name}`}>{l.locked?'🔒':'🔓'}</button>
                   <button className="icon-btn small" style={{padding:'2px 6px'}} onClick={()=>setActiveLayer(l.id)} aria-pressed={activeLayer===l.id} title="Set active">●</button>

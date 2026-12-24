@@ -24,7 +24,7 @@ const STAMPS=['Check scale','Check dimensions','Missing north arrow','Check line
 
 export default function ReviewStudio({project, update, notify}:Props){
   const tr=useT();
-  const [text,setText]=useState(''); const [stamp,setStamp]=useState(STAMPS[0]); const [x,setX]=useState(100); const [y,setY]=useState(80);
+  const [text,setText]=useState(''); const [stamp,setStamp]=useState(STAMPS[0]!); const [x,setX]=useState(100); const [y,setY]=useState(80);
   const [importMsg,setImportMsg]=useState(''); const fileRef=useRef<HTMLInputElement>(null);
   const [presenting,setPresenting]=useState(false); const [slide,setSlide]=useState(0);
   const [timerMin,setTimerMin]=useState(10); const [timeLeft,setTimeLeft]=useState<number|null>(null); const [timerOn,setTimerOn]=useState(false);
@@ -104,7 +104,7 @@ export default function ReviewStudio({project, update, notify}:Props){
       <button className="btn small danger" onClick={()=>setPresenting(false)}>Exit (Esc)</button>
     </div>
     <div style={{flex:1,display:'flex',alignItems:'center',justifyContent:'center',padding:20,overflow:'auto'}}>
-      {(()=>{ const pg=project.pages[Math.min(slide,project.pages.length-1)]; if(!pg) return <p>No sheets yet.</p>; const pts=project.shapes.flatMap(s=>s.points); const b=pts.length? bbox(pts):{x1:0,y1:0,x2:pg.widthMm,y2:pg.heightMm}; const pad=100; const vb=`${b.x1-pad} ${b.y1-pad} ${(b.x2-b.x1)+pad*2} ${(b.y2-b.y1)+pad*2}`;
+      {(()=>{ const pg=project.pages[Math.min(slide,project.pages.length-1)]!; if(!pg) return <p>No sheets yet.</p>; const pts=project.shapes.flatMap(s=>s.points); const b=pts.length? bbox(pts):{x1:0,y1:0,x2:pg.widthMm,y2:pg.heightMm}; const pad=100; const vb=`${b.x1-pad} ${b.y1-pad} ${(b.x2-b.x1)+pad*2} ${(b.y2-b.y1)+pad*2}`;
         return <div style={{maxWidth:'92vw'}}><div dangerouslySetInnerHTML={{__html:`<svg viewBox="${vb}" preserveAspectRatio="xMidYMid meet" style="width:88vw;max-height:72vh;background:#fff;border-radius:12px" xmlns="http://www.w3.org/2000/svg">${project.shapes.map(s=>shapeToSvg(s)).join('')}</svg>`}}/><p style={{textAlign:'center',marginTop:10}}>{pg.name} · {pg.size} {pg.orientation} · Scale {project.scale}</p><p style={{textAlign:'center',opacity:.75}}>{project.subjects.find(x=>x.id===project.activeSubjectId)?.drawingTitle||''} — {project.student.fullName||''}</p></div>; })()}
     </div>
     <div className="row" style={{justifyContent:'center',padding:10,gap:6}}>{project.pages.map((pg,i)=><button key={pg.id} aria-label={`Slide ${i+1}`} onClick={()=>setSlide(i)} style={{width:14,height:14,borderRadius:'50%',border:'2px solid #fff',background:i===slide?'#2dd4bf':'transparent',cursor:'pointer'}}/>)}</div>

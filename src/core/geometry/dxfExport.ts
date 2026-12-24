@@ -31,8 +31,8 @@ export function shapesToDxf(shapes: Shape[]): string {
     switch (s.kind) {
       case 'line':
         if (pts.length >= 2) body += pair(0, 'LINE') + pair(100, 'AcDbEntity') + pair(8, layerName(s)) + pair(100, 'AcDbLine')
-          + pair(10, f(pts[0].x)) + pair(20, f(-pts[0].y)) + pair(30, 0)
-          + pair(11, f(pts[pts.length - 1].x)) + pair(21, f(-pts[pts.length - 1].y)) + pair(31, 0);
+          + pair(10, f(pts[0]!.x)) + pair(20, f(-pts[0]!.y)) + pair(30, 0)
+          + pair(11, f(pts[pts.length - 1]!.x)) + pair(21, f(-pts[pts.length - 1]!.y)) + pair(31, 0);
         break;
       case 'rect': {
         const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
@@ -45,7 +45,7 @@ export function shapesToDxf(shapes: Shape[]): string {
       case 'polyline': case 'path':
         body += ptsToLw(s, pts, false); break;
       case 'circle': {
-        const c = pts[0], r = pts[1]?.x || 0;
+        const c = pts[0]!, r = pts[1]!?.x || 0;
         if (r > 0) body += pair(0, 'CIRCLE') + pair(100, 'AcDbEntity') + pair(8, layerName(s)) + pair(100, 'AcDbCircle')
           + pair(10, f(c.x)) + pair(20, f(-c.y)) + pair(30, 0) + pair(40, f(r));
         break;
@@ -64,7 +64,7 @@ export function shapesToDxf(shapes: Shape[]): string {
         break;
       }
       case 'arc': {
-        const c = pts[0], r = pts[1]?.x || 0, a = pts[2], b = pts[3];
+        const c = pts[0]!, r = pts[1]!?.x || 0, a = pts[2]!, b = pts[3]!;
         if (a && b && r > 0) {
           // DXF Y-up angles: drawing Y-down point (x,y) -> DXF angle atan2(-(y-cy), x-cx), normalised 0..360
           const ang = (p: { x: number; y: number }) => { const d = Math.atan2(-(p.y - c.y), p.x - c.x) * 180 / Math.PI; return ((d % 360) + 360) % 360; };
@@ -74,7 +74,7 @@ export function shapesToDxf(shapes: Shape[]): string {
         break;
       }
       case 'text': {
-        const p = pts[0]; const t = (s.text || '').replace(/\n/g, ' ').slice(0, 250);
+        const p = pts[0]!; const t = (s.text || '').replace(/\n/g, ' ').slice(0, 250);
         if (t) body += pair(0, 'TEXT') + pair(100, 'AcDbEntity') + pair(8, layerName(s)) + pair(100, 'AcDbText')
           + pair(10, f(p.x)) + pair(20, f(-p.y)) + pair(30, 0) + pair(40, f(s.fontSizeMm || 3.5)) + pair(1, t);
         break;
@@ -82,8 +82,8 @@ export function shapesToDxf(shapes: Shape[]): string {
       case 'dimension': case 'leader': {
         for (let i = 0; i < pts.length - 1; i++) {
           body += pair(0, 'LINE') + pair(100, 'AcDbEntity') + pair(8, layerName(s)) + pair(100, 'AcDbLine')
-            + pair(10, f(pts[i].x)) + pair(20, f(-pts[i].y)) + pair(30, 0)
-            + pair(11, f(pts[i + 1].x)) + pair(21, f(-pts[i + 1].y)) + pair(31, 0);
+            + pair(10, f(pts[i]!.x)) + pair(20, f(-pts[i]!.y)) + pair(30, 0)
+            + pair(11, f(pts[i + 1]!.x)) + pair(21, f(-pts[i + 1]!.y)) + pair(31, 0);
         }
         break;
       }

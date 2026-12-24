@@ -34,7 +34,7 @@ export function saveCustomRulesets(list: Ruleset[]) { try { localStorage.setItem
 export function allRulesets(): Ruleset[] { return [TIER1, ...STATE_PRESETS, ...loadCustomRulesets()]; }
 export function loadActiveRulesetId(): string { try { return localStorage.getItem(ACTIVE_KEY) || 'tn'; } catch { return 'tn'; } }
 export function saveActiveRulesetId(id: string) { try { localStorage.setItem(ACTIVE_KEY, id); } catch {} }
-export function findRuleset(id: string): Ruleset { return allRulesets().find(r => r.id === id) || STATE_PRESETS[0]; }
+export function findRuleset(id: string): Ruleset { return allRulesets().find(r => r.id === id) || STATE_PRESETS[0]!; }
 /** Tier resolution: custom/preset value wins, else Tier-1 baseline, else null. */
 export function effectiveRuleset(r: Ruleset): Required<Omit<Ruleset, 'id' | 'name' | 'tier' | 'source' | 'version' | 'jurisdiction' | 'indicative' | 'customEdited'>> & Pick<Ruleset, 'name' | 'source' | 'version' | 'jurisdiction' | 'indicative' | 'customEdited'> {
   const pick = <K extends 'maxFSI' | 'groundCoveragePct' | 'frontSetbackM' | 'rearSetbackM' | 'sideSetbackM' | 'osrPct' | 'riserMaxMm' | 'treadMinMm' | 'rampDenominator'>(k: K) => (r[k] ?? TIER1[k]) as Ruleset[K];

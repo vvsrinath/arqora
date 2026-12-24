@@ -31,7 +31,7 @@ function QuickTitleBlock({project, institutions, setInstitutions, update, notify
     notify('Title block saved on this device (30-second setup done).');
   };
   const share=()=>{
-    const page=project.pages.find(x=>x.id===project.activePageId)||project.pages[0];
+    const page=project.pages.find(x=>x.id===project.activePageId)||project.pages[0]!;
     const preset:ClassPreset={college:f.college,department:f.department,subjectCode:f.subjectCode,rollNo:f.rollNo,sheetNo:f.sheetNo,projection:f.projection as any,scale:project.scale,sheetSize:page?.size,orientation:page?.orientation,marginMm:page?.marginMm};
     const url=`${location.origin}${location.pathname}?preset=${encodePreset(preset)}`;
     setShared(url);
@@ -154,7 +154,7 @@ export default function CampusStudio({project, institutions, setInstitutions, up
         <div className="card">
           <h3>{tr('campus.student')}</h3>
           <div className="grid2" style={{gap:10}}>
-            {FIELDS.map(f=><div key={f.k}><label>{f.label}</label><input value={(project.student as any)[f.k]} onChange={e=>setStudent(f.k,e.target.value)}/></div>)}
+            {FIELDS.map(f=><div key={f.k}><label>{f.label}</label><input value={(project.student as any)[f.k]!} onChange={e=>setStudent(f.k,e.target.value)}/></div>)}
           </div>
           <p className="muted small">Fields differ between colleges — rename them via the institution profile above. Not every college uses all of these.</p>
           <button className="btn small secondary" onClick={()=>update(p=>({...p,student:defaultStudent()}))}>Clear student profile</button>
@@ -177,7 +177,7 @@ export default function CampusStudio({project, institutions, setInstitutions, up
             <div><label>Submission date</label><input type="date" value={s.submissionDate} onChange={e=>setSubject(s.id,'submissionDate',e.target.value)}/></div>
             <div><label>Sheet number</label><input value={s.sheetNumber} onChange={e=>setSubject(s.id,'sheetNumber',e.target.value)}/></div>
             <div><label>Assessment info</label><input value={(s as any).assessment||''} onChange={e=>setSubject(s.id,'assessment' as any,e.target.value)}/></div>
-            <div style={{alignSelf:'end'}}><button className="btn small danger" onClick={()=>update(p=>{ const subs=p.subjects.filter(x=>x.id!==s.id); return {...p,subjects:subs,activeSubjectId:subs[0]?.id||''}; })}>Delete subject</button></div>
+            <div style={{alignSelf:'end'}}><button className="btn small danger" onClick={()=>update(p=>{ const subs=p.subjects.filter(x=>x.id!==s.id); return {...p,subjects:subs,activeSubjectId:subs[0]!?.id||''}; })}>Delete subject</button></div>
           </div>; })()}
         </div>
 

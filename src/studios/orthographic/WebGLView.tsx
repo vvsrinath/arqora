@@ -28,7 +28,7 @@ export default function WebGLView({ boxes }: { boxes: OrthoBox[] }) {
       const pos: number[] = [], col: number[] = [];
       for (const b of boxes) {
         const c = [[b.x, b.y, b.z], [b.x + b.w, b.y, b.z], [b.x + b.w, b.y + b.d, b.z], [b.x, b.y + b.d, b.z], [b.x, b.y, b.z + b.h], [b.x + b.w, b.y, b.z + b.h], [b.x + b.w, b.y + b.d, b.z + b.h], [b.x, b.y + b.d, b.z + b.h]];
-        for (const f of FACES) for (const i of [f.idx[0], f.idx[1], f.idx[2], f.idx[0], f.idx[2], f.idx[3]]) { pos.push(c[i][0], c[i][1], c[i][2]); col.push(...f.col); }
+        for (const f of FACES) for (const i of [f.idx[0]!, f.idx[1]!, f.idx[2]!, f.idx[0]!, f.idx[2]!, f.idx[3]!]) { pos.push(c[i]![0]!, c[i]![1]!, c[i]![2]!); col.push(...f.col); }
       }
       const mk = (arr: number[]) => { const buf = gl.createBuffer()!; gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); return buf; };
       return { pb: mk(pos), cb: mk(col), n: pos.length / 3 };
@@ -50,13 +50,13 @@ export default function WebGLView({ boxes }: { boxes: OrthoBox[] }) {
         m[4] = -syaw * cp; m[5] = cyaw * cp; m[6] = -sp;
         m[8] = syaw * sp; m[9] = -cyaw * sp; m[10] = cp;
         // translation: -R*centre then push back along view z by -d? Use ortho with centre at origin:
-        const tx = -(m[0] * cx + m[4] * cy + m[8] * cz), ty = -(m[1] * cx + m[5] * cy + m[9] * cz), tz = -(m[2] * cx + m[6] * cy + m[10] * cz);
+        const tx = -(m[0]! * cx + m[4]! * cy + m[8]! * cz), ty = -(m[1]! * cx + m[5]! * cy + m[9]! * cz), tz = -(m[2]! * cx + m[6]! * cy + m[10]! * cz);
         const s = 2.2 * maxDim;
         const ortho: number[] = [1 / s, 0, 0, 0, 0, 1 / (s * 0.62), 0, 0, 0, 0, -1 / (4 * maxDim), 0, 0, 0, 0, 1];
         const mv: number[] = new Array(16).fill(0);
         // mv = ortho * R|t  (column major multiply)
-        const R = [m[0], m[1], m[2], 0, m[4], m[5], m[6], 0, m[8], m[9], m[10], 0, tx, ty, tz, 1];
-        for (let cxi = 0; cxi < 4; cxi++) for (let rxi = 0; rxi < 4; rxi++) { let sum = 0; for (let k = 0; k < 4; k++) sum += ortho[k * 4 + rxi] * R[cxi * 4 + k]; mv[cxi * 4 + rxi] = sum; }
+        const R = [m[0]!, m[1]!, m[2]!, 0, m[4]!, m[5]!, m[6]!, 0, m[8]!, m[9]!, m[10]!, 0, tx, ty, tz, 1];
+        for (let cxi = 0; cxi < 4; cxi++) for (let rxi = 0; rxi < 4; rxi++) { let sum = 0; for (let k = 0; k < 4; k++) sum += ortho[k * 4 + rxi]! * R[cxi * 4 + k]!; mv[cxi * 4 + rxi] = sum; }
         const { pb, cb, n } = build();
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.clearColor(0.96, 0.97, 0.98, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);

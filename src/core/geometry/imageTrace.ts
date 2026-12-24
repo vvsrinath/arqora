@@ -6,44 +6,44 @@ export function sauvola(gray: Uint8ClampedArray, w:number, h:number, k=0.2, wind
   const out=new Uint8ClampedArray(gray.length); const half=Math.floor(window/2);
   // integral image
   const integral=new Float32Array((w+1)*(h+1)); const integralSq=new Float32Array((w+1)*(h+1));
-  for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const v=gray[y*w+x]; integral[(y+1)*(w+1)+x+1]=v+integral[y*(w+1)+x+1]+integral[(y+1)*(w+1)+x]-integral[y*(w+1)+x]; integralSq[(y+1)*(w+1)+x+1]=v*v+integralSq[y*(w+1)+x+1]+integralSq[(y+1)*(w+1)+x]-integralSq[y*(w+1)+x]; }
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const v=gray[y*w+x]!; integral[(y+1)*(w+1)+x+1]=v+integral[y*(w+1)+x+1]!+integral[(y+1)*(w+1)+x]!-integral[y*(w+1)+x]!; integralSq[(y+1)*(w+1)+x+1]=v*v+integralSq[y*(w+1)+x+1]!+integralSq[(y+1)*(w+1)+x]!-integralSq[y*(w+1)+x]!; }
   const R=128;
   for(let y=0;y<h;y++) for(let x=0;x<w;x++){
     const x1=Math.max(0,x-half),x2=Math.min(w-1,x+half),y1=Math.max(0,y-half),y2=Math.min(h-1,y+half);
     const cnt=(x2-x1+1)*(y2-y1+1);
-    const sum=integral[(y2+1)*(w+1)+x2+1]-integral[y1*(w+1)+x2+1]-integral[(y2+1)*(w+1)+x1]+integral[y1*(w+1)+x1];
-    const sumSq=integralSq[(y2+1)*(w+1)+x2+1]-integralSq[y1*(w+1)+x2+1]-integralSq[(y2+1)*(w+1)+x1]+integralSq[y1*(w+1)+x1];
+    const sum=integral[(y2+1)*(w+1)+x2+1]!-integral[y1*(w+1)+x2+1]!-integral[(y2+1)*(w+1)+x1]!+integral[y1*(w+1)+x1]!;
+    const sumSq=integralSq[(y2+1)*(w+1)+x2+1]!-integralSq[y1*(w+1)+x2+1]!-integralSq[(y2+1)*(w+1)+x1]!+integralSq[y1*(w+1)+x1]!;
     const mean=sum/cnt; const variance=Math.max(0,sumSq/cnt-mean*mean); const std=Math.sqrt(variance);
     const thr=mean*(1+k*((std/R)-1));
-    const idx=y*w+x; out[idx]=gray[idx]<thr?0:255;
+    const idx=y*w+x; out[idx]=gray[idx]!<thr?0:255;
   } return out;
 }
 export function bradley(gray:Uint8ClampedArray,w:number,h:number,t=0.15):Uint8ClampedArray{
   const out=new Uint8ClampedArray(gray.length); const integral=new Float32Array((w+1)*(h+1));
-  for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const v=gray[y*w+x]; integral[(y+1)*(w+1)+x+1]=v+integral[y*(w+1)+x+1]+integral[(y+1)*(w+1)+x]-integral[y*(w+1)+x]; }
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const v=gray[y*w+x]!; integral[(y+1)*(w+1)+x+1]=v+integral[y*(w+1)+x+1]!+integral[(y+1)*(w+1)+x]!-integral[y*(w+1)+x]!; }
   const s=Math.max(1,Math.floor(w/8));
   for(let y=0;y<h;y++) for(let x=0;x<w;x++){
     const x1=Math.max(0,x-s),x2=Math.min(w-1,x+s),y1=Math.max(0,y-s),y2=Math.min(h-1,y+s);
-    const cnt=(x2-x1+1)*(y2-y1+1); const sum=integral[(y2+1)*(w+1)+x2+1]-integral[y1*(w+1)+x2+1]-integral[(y2+1)*(w+1)+x1]+integral[y1*(w+1)+x1];
-    const idx=y*w+x; out[idx]=gray[idx] < (sum/cnt)*(1-t) ? 0:255;
+    const cnt=(x2-x1+1)*(y2-y1+1); const sum=integral[(y2+1)*(w+1)+x2+1]!-integral[y1*(w+1)+x2+1]!-integral[(y2+1)*(w+1)+x1]!+integral[y1*(w+1)+x1]!;
+    const idx=y*w+x; out[idx]=gray[idx]! < (sum/cnt)*(1-t) ? 0:255;
   } return out;
 }
 // Zhang-Suen thinning on binary (0=foreground ink)
 export function thin(binary:Uint8ClampedArray,w:number,h:number):Uint8ClampedArray{
   let img=new Uint8ClampedArray(binary.map(v=>v===0?1:0));
-  const neighbours=(x:number,y:number)=>{ const g=(xx:number,yy:number)=> (xx<0||yy<0||xx>=w||yy>=h)?0:img[yy*w+xx]; return [g(x,y-1),g(x+1,y-1),g(x+1,y),g(x+1,y+1),g(x,y+1),g(x-1,y+1),g(x-1,y),g(x-1,y-1)]; };
+  const neighbours=(x:number,y:number)=>{ const g=(xx:number,yy:number)=> (xx<0||yy<0||xx>=w||yy>=h)?0:img[yy*w+xx]!; return [g(x,y-1),g(x+1,y-1),g(x+1,y),g(x+1,y+1),g(x,y+1),g(x-1,y+1),g(x-1,y),g(x-1,y-1)]; };
   let changed=true; let iter=0;
   while(changed && iter<200){
     changed=false; iter++;
     for(const step of [0,1]){
       const toRemove:number[]=[];
       for(let y=1;y<h-1;y++) for(let x=1;x<w-1;x++){
-        const idx=y*w+x; if(!img[idx]) continue;
+        const idx=y*w+x; if(!img[idx]!) continue;
         const p=neighbours(x,y); const B=p.reduce((a,b)=>a+b,0); if(B<2||B>6) continue;
-        let A=0; for(let i=0;i<8;i++) if(p[i]===0&&p[(i+1)%8]===1) A++;
+        let A=0; for(let i=0;i<8;i++) if(p[i]! ===0&&p[(i+1)%8]! ===1) A++;
         if(A!==1) continue;
-        if(step===0){ if(p[0]*p[2]*p[4]!==0) continue; if(p[2]*p[4]*p[6]!==0) continue; }
-        else { if(p[0]*p[2]*p[6]!==0) continue; if(p[0]*p[4]*p[6]!==0) continue; }
+        if(step===0){ if(p[0]!*p[2]!*p[4]! !==0) continue; if(p[2]!*p[4]!*p[6]! !==0) continue; }
+        else { if(p[0]!*p[2]!*p[6]! !==0) continue; if(p[0]!*p[4]!*p[6]! !==0) continue; }
         toRemove.push(idx);
       }
       if(toRemove.length){ changed=true; toRemove.forEach(i=>img[i]=0); }
@@ -54,8 +54,8 @@ export function thin(binary:Uint8ClampedArray,w:number,h:number):Uint8ClampedArr
 // Trace skeleton pixels into polylines by walking neighbours
 export function skeletonToPolylines(skel:Uint8ClampedArray,w:number,h:number, scaleToMm:(p:Vec)=>Vec, simplifyEps=1.5): Vec[][] {
   const visited=new Uint8Array(w*h); const lines:Vec[][]=[];
-  const dirs=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
-  const nbrs=(x:number,y:number)=>dirs.map(([dx,dy])=>[x+dx,y+dy] as const).filter(([nx,ny])=>nx>=0&&ny>=0&&nx<w&&ny<h&&skel[ny*w+nx]===1);
+  const dirs:[number,number][]=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
+  const nbrs=(x:number,y:number)=>dirs.map(([dx,dy])=>[x+dx,y+dy] as const).filter(([nx,ny])=>nx>=0&&ny>=0&&nx<w&&ny<h&&skel[ny*w+nx]! ===1);
   const isEndpoint=(x:number,y:number)=>nbrs(x,y).length===1;
   // start at endpoints first
   const walk=(sx:number,sy:number)=>{
@@ -63,26 +63,26 @@ export function skeletonToPolylines(skel:Uint8ClampedArray,w:number,h:number, sc
     let prevX=-1,prevY=-1,cx=sx,cy=sy;
     for(let guard=0;guard<10000;guard++){
       const ns=nbrs(cx,cy).filter(([nx,ny])=>!(nx===prevX&&ny===prevY));
-      const next=ns.find(([nx,ny])=>!visited[ny*w+nx]) || ns[0];
+      const next=ns.find(([nx,ny])=>!visited[ny*w+nx]!) || ns[0]!;
       if(!next) break;
-      const [nx,ny]=next; if(visited[ny*w+nx] && !(nx===sx&&ny===sy)) break;
+      const [nx,ny]=next; if(visited[ny*w+nx]! && !(nx===sx&&ny===sy)) break;
       prevX=cx;prevY=cy;cx=nx;cy=ny; visited[cy*w+cx]=1; path.push([cx,cy]);
       if(cx===sx&&cy===sy) break;
     }
     return path;
   };
-  for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(skel[y*w+x]===1&&!visited[y*w+x]&&isEndpoint(x,y)){ const p=walk(x,y); if(p.length>2) lines.push(p.map(([px,py])=>scaleToMm({x:px,y:py}))); } }
-  for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(skel[y*w+x]===1&&!visited[y*w+x]){ const p=walk(x,y); if(p.length>2) lines.push(p.map(([px,py])=>scaleToMm({x:px,y:py}))); } }
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(skel[y*w+x]! ===1&&!visited[y*w+x]!&&isEndpoint(x,y)){ const p=walk(x,y); if(p.length>2) lines.push(p.map(([px,py])=>scaleToMm({x:px,y:py}))); } }
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(skel[y*w+x]! ===1&&!visited[y*w+x]!){ const p=walk(x,y); if(p.length>2) lines.push(p.map(([px,py])=>scaleToMm({x:px,y:py}))); } }
   return lines.map(l=>douglasPeucker(l,simplifyEps)).filter(l=>l.length>=2);
 }
 // Marching squares contours for filled mode -> polygon point rings (pixel coords)
 export function marchingContours(binary:Uint8ClampedArray,w:number,h:number): [number,number][][] {
   // simple edge tracing: find boundary pixels and chain them
-  const isInk=(x:number,y:number)=> x>=0&&y>=0&&x<w&&y<h&&binary[y*w+x]===0;
+  const isInk=(x:number,y:number)=> x>=0&&y>=0&&x<w&&y<h&&binary[y*w+x]! ===0;
   const visited=new Uint8Array(w*h); const contours:[number,number][][]=[];
-  const dirs8=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
+  const dirs8:[number,number][]=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
   for(let y=0;y<h;y++) for(let x=0;x<w;x++){
-    if(!isInk(x,y)||visited[y*w+x]) continue;
+    if(!isInk(x,y)||visited[y*w+x]!) continue;
     // only start on boundary
     if(isInk(x-1,y)&&isInk(x+1,y)&&isInk(x,y-1)&&isInk(x,y+1)) continue;
     const path:[number,number][]=[]; let cx=x,cy=y,px=-1,py=-1;
@@ -90,11 +90,11 @@ export function marchingContours(binary:Uint8ClampedArray,w:number,h:number): [n
       path.push([cx,cy]); visited[cy*w+cx]=1;
       // next neighbour that is ink, unvisited, prefer continuing direction and boundary
       let found:[number,number]|null=null;
-      for(const [dx,dy] of dirs8){ const nx=cx+dx,ny=cy+dy; if(nx===px&&ny===py) continue; if(isInk(nx,ny)&&!visited[ny*w+nx]){ 
+      for(const [dx,dy] of dirs8){ const nx=cx+dx,ny=cy+dy; if(nx===px&&ny===py) continue; if(isInk(nx,ny)&&!visited[ny*w+nx]!){ 
         // boundary check: has non-ink neighbour
         if(!isInk(nx-1,ny)||!isInk(nx+1,ny)||!isInk(nx,ny-1)||!isInk(nx,ny+1)){ found=[nx,ny]; break; } } }
       if(!found) break;
-      px=cx;py=cy;cx=found[0];cy=found[1];
+      px=cx;py=cy;cx=found[0]!;cy=found[1]!;
       if(cx===x&&cy===y) break;
     }
     if(path.length>8) contours.push(path);
@@ -106,10 +106,10 @@ export function denoise(binary:Uint8ClampedArray,w:number,h:number,minComponent=
   const visited=new Uint8Array(w*h); const out=new Uint8ClampedArray(binary);
   const stack:[number,number][]=[];
   for(let y=0;y<h;y++) for(let x=0;x<w;x++){
-    const idx=y*w+x; if(binary[idx]!==0||visited[idx]) continue;
+    const idx=y*w+x; if(binary[idx]! !==0||visited[idx]!) continue;
     const comp:number[]=[]; stack.length=0; stack.push([x,y]); visited[idx]=1;
     while(stack.length){ const [cx,cy]=stack.pop()!; comp.push(cy*w+cx);
-      for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]] as const){ const nx=cx+dx,ny=cy+dy; if(nx<0||ny<0||nx>=w||ny>=h) continue; const ni=ny*w+nx; if(binary[ni]===0&&!visited[ni]){ visited[ni]=1; stack.push([nx,ny]); } } }
+      for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]] as const){ const nx=cx+dx,ny=cy+dy; if(nx<0||ny<0||nx>=w||ny>=h) continue; const ni=ny*w+nx; if(binary[ni]! ===0&&!visited[ni]!){ visited[ni]=1; stack.push([nx,ny]); } } }
     if(comp.length<minComponent) comp.forEach(i=>out[i]=255);
   } return out;
 }
@@ -117,12 +117,12 @@ export function enhanceGray(src:Uint8ClampedArray,w:number,h:number, contrast=1.
   // illumination correction via large-radius box blur division + contrast stretch
   const r=Math.max(5,Math.floor(w/16)); const blur=new Float32Array(w*h);
   const integral=new Float32Array((w+1)*(h+1));
-  for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const v=src[y*w+x]; integral[(y+1)*(w+1)+x+1]=v+integral[y*(w+1)+x+1]+integral[(y+1)*(w+1)+x]-integral[y*(w+1)+x]; }
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const v=src[y*w+x]!; integral[(y+1)*(w+1)+x+1]=v+integral[y*(w+1)+x+1]!+integral[(y+1)*(w+1)+x]!-integral[y*(w+1)+x]!; }
   const out=new Uint8ClampedArray(w*h);
   for(let y=0;y<h;y++) for(let x=0;x<w;x++){
     const x1=Math.max(0,x-r),x2=Math.min(w-1,x+r),y1=Math.max(0,y-r),y2=Math.min(h-1,y+r);
-    const cnt=(x2-x1+1)*(y2-y1+1); const sum=integral[(y2+1)*(w+1)+x2+1]-integral[y1*(w+1)+x2+1]-integral[(y2+1)*(w+1)+x1]+integral[y1*(w+1)+x1];
-    const bg=sum/cnt||1; let v=(src[y*w+x]/bg)*255; v=128+(v-128)*contrast+brightness;
+    const cnt=(x2-x1+1)*(y2-y1+1); const sum=integral[(y2+1)*(w+1)+x2+1]!-integral[y1*(w+1)+x2+1]!-integral[(y2+1)*(w+1)+x1]!+integral[y1*(w+1)+x1]!;
+    const bg=sum/cnt||1; let v=(src[y*w+x]!/bg)*255; v=128+(v-128)*contrast+brightness;
     out[y*w+x]=Math.max(0,Math.min(255,v));
   } return out;
 }
@@ -134,17 +134,17 @@ export function autoPaperCorners(img: HTMLImageElement): Vec[] | null {
   const ctx = c.getContext('2d')!; ctx.drawImage(img, 0, 0, W, H);
   const d = ctx.getImageData(0, 0, W, H).data;
   const gray = new Float32Array(W * H);
-  for (let i = 0; i < W * H; i++) gray[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+  for (let i = 0; i < W * H; i++) gray[i] = 0.299 * d[i * 4]! + 0.587 * d[i * 4 + 1]! + 0.114 * d[i * 4 + 2]!;
   const Ix = new Float32Array(W * H), Iy = new Float32Array(W * H);
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
     const i = y * W + x;
-    Ix[i] = gray[i + 1] - gray[i - 1];
-    Iy[i] = gray[(y + 1) * W + x] - gray[(y - 1) * W + x];
+    Ix[i] = gray[i + 1]! - gray[i - 1]!;
+    Iy[i] = gray[(y + 1) * W + x]! - gray[(y - 1) * W + x]!;
   }
-  const box = (arr: Float32Array, x: number, y: number, r: number) => { let s = 0, n = 0; for (let j = -r; j <= r; j++) for (let i2 = -r; i2 <= r; i2++) { const xx = x + i2, yy = y + j; if (xx >= 0 && yy >= 0 && xx < W && yy < H) { s += arr[yy * W + xx]; n++; } } return s / Math.max(1, n); };
+  const box = (arr: Float32Array, x: number, y: number, r: number) => { let s = 0, n = 0; for (let j = -r; j <= r; j++) for (let i2 = -r; i2 <= r; i2++) { const xx = x + i2, yy = y + j; if (xx >= 0 && yy >= 0 && xx < W && yy < H) { s += arr[yy * W + xx]!; n++; } } return s / Math.max(1, n); };
   const cand: { x: number; y: number; r: number }[] = [];
   const Ix2 = new Float32Array(W * H), Iy2 = new Float32Array(W * H), Ixy = new Float32Array(W * H);
-  for (let i = 0; i < W * H; i++) { Ix2[i] = Ix[i] * Ix[i]; Iy2[i] = Iy[i] * Iy[i]; Ixy[i] = Ix[i] * Iy[i]; }
+  for (let i = 0; i < W * H; i++) { Ix2[i] = Ix[i]! * Ix[i]!; Iy2[i] = Iy[i]! * Iy[i]!; Ixy[i] = Ix[i]! * Iy[i]!; }
   const k = 0.04;
   for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) {
     const sxx = box(Ix2, x, y, 2), syy = box(Iy2, x, y, 2), sxy = box(Ixy, x, y, 2);
@@ -156,12 +156,12 @@ export function autoPaperCorners(img: HTMLImageElement): Vec[] | null {
   const kept: typeof cand = [];
   for (const cd of cand) { if (kept.length >= 60) break; if (!kept.some(q => Math.hypot(q.x - cd.x, q.y - cd.y) < 14)) kept.push(cd); }
   if (kept.length < 4) return null;
-  const pick = (fn: (p: { x: number; y: number }) => number, dir: 1 | -1) => kept.reduce((best, q) => (dir * fn(q) > dir * fn(best) ? q : best), kept[0]);
+  const pick = (fn: (p: { x: number; y: number }) => number, dir: 1 | -1) => kept.reduce((best, q) => (dir * fn(q) > dir * fn(best) ? q : best), kept[0]!);
   const TL = pick(p => p.x + p.y, -1), BR = pick(p => p.x + p.y, 1), TR = pick(p => p.x - p.y, 1), BL = pick(p => p.x - p.y, -1);
   const pts = [TL, TR, BR, BL];
   if (new Set(pts.map(p => `${p.x},${p.y}`)).size < 4) return null;
   // sanity: quad should cover a decent area
-  const area = Math.abs(pts.reduce((a, p, i) => { const q = pts[(i + 1) % 4]; return a + p.x * q.y - q.x * p.y; }, 0) / 2);
+  const area = Math.abs(pts.reduce((a, p, i) => { const q = pts[(i + 1) % 4]!; return a + p.x * q.y - q.x * p.y; }, 0) / 2);
   if (area < W * H * 0.08) return null;
   return pts.map(p => ({ x: p.x / scale, y: p.y / scale }));
 }
@@ -172,10 +172,10 @@ export function analyzeGray(gray: Uint8ClampedArray, w: number, h: number): Phot
   let gradSum = 0, gradN = 0, glare = 0, dark = 0;
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
     const i = y * w + x;
-    const gx = gray[i + 1] - gray[i - 1], gy = gray[i + w] - gray[i - w];
+    const gx = gray[i + 1]! - gray[i - 1]!, gy = gray[i + w]! - gray[i - w]!;
     gradSum += Math.abs(gx) + Math.abs(gy); gradN++;
   }
-  for (let i = 0; i < gray.length; i++) { if (gray[i] > 250) glare++; if (gray[i] < 25) dark++; }
+  for (let i = 0; i < gray.length; i++) { if (gray[i]! > 250) glare++; if (gray[i]! < 25) dark++; }
   const sharpness = gradN ? gradSum / gradN : 0;
   const glarePct = (glare / Math.max(1, gray.length)) * 100;
   const darkPct = (dark / Math.max(1, gray.length)) * 100;
@@ -196,7 +196,7 @@ export function analyzeImage(img: HTMLImageElement): PhotoQuality | null {
     ctx.drawImage(img, 0, 0, W, H);
     const d = ctx.getImageData(0, 0, W, H).data;
     const gray = new Uint8ClampedArray(W * H);
-    for (let i = 0; i < W * H; i++) gray[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+    for (let i = 0; i < W * H; i++) gray[i] = 0.299 * d[i * 4]! + 0.587 * d[i * 4 + 1]! + 0.114 * d[i * 4 + 2]!;
     return analyzeGray(gray, W, H);
   } catch { return null; }
 }
@@ -212,7 +212,7 @@ export function findOverlapOffset(a: Float32Array, aw: number, ah: number, b: Fl
       let sum = 0, n = 0;
       const rows = Math.min(ah, bh), x0a = aw - ov;
       for (let y = 0; y < rows; y += 2) for (let x = 0; x < ov; x += 2) {
-        sum += Math.abs(a[y * aw + x0a + x] - b[y * bw + x]); n++;
+        sum += Math.abs(a[y * aw + x0a + x]! - b[y * bw + x]!); n++;
       }
       const err = n ? sum / n : Infinity;
       if (err < best.error) best = { overlap: ov, error: err };
@@ -224,7 +224,7 @@ export function findOverlapOffset(a: Float32Array, aw: number, ah: number, b: Fl
       let sum = 0, n = 0;
       const cols = Math.min(aw, bw), y0a = ah - ov;
       for (let x = 0; x < cols; x += 2) for (let y = 0; y < ov; y += 2) {
-        sum += Math.abs(a[(y0a + y) * aw + x] - b[y * bw + x]); n++;
+        sum += Math.abs(a[(y0a + y) * aw + x]! - b[y * bw + x]!); n++;
       }
       const err = n ? sum / n : Infinity;
       if (err < best.error) best = { overlap: ov, error: err };
@@ -241,7 +241,7 @@ export function grayOfImage(img: HTMLImageElement, targetW = 480): { gray: Float
     ctx.drawImage(img, 0, 0, w, h);
     const d = ctx.getImageData(0, 0, w, h).data;
     const gray = new Float32Array(w * h);
-    for (let i = 0; i < w * h; i++) gray[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+    for (let i = 0; i < w * h; i++) gray[i] = 0.299 * d[i * 4]! + 0.587 * d[i * 4 + 1]! + 0.114 * d[i * 4 + 2]!;
     return { gray, w, h };
   } catch { return null; }
 }

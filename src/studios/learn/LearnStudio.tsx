@@ -14,7 +14,7 @@ export const LESSONS: Lesson[] = [
   { id:'name', emoji:'5', title:'Put your name on the sheet', what:'Your school name and your name go in a small box called a title block.', steps:['Go to Academic Profile (🎓).','Type your name and class.','Add your subject (like Maths or Drawing).','Your name will appear automatically on every sheet.'],
     check:(p)=> !!p && !!p.student.fullName.trim(), ctaView:'campus', ctaLabel:'Add my name' },
   { id:'print', emoji:'6', title:'Check and print your sheet', what:'Before printing, ARQORA checks your sheet — like a teacher checking homework.', steps:['Go to Sheets.','Look at the check list. Fix anything with a red or yellow mark.','Tap “Export PDF via Print”.','Choose “Save as PDF”, size 100%.','You made a real drawing sheet!'],
-    check:(_p,v)=> !!v['sheets'], ctaView:'sheets', ctaLabel:'Open Sheets' },
+    check:(_p,v)=> !!v['sheets']!, ctaView:'sheets', ctaLabel:'Open Sheets' },
 ];
 export function lessonProgress(p: ArqoraProject | null, visited: Record<string, boolean>): { done: boolean[]; doneCount: number } {
   const done = LESSONS.map(l => { try { return l.check(p, visited); } catch { return false; } });
@@ -57,9 +57,9 @@ export const HI_GLOSSARY: [string,string][] = [
   ['.arch फ़ाइल','आपका प्रोजेक्ट एक फ़ाइल में सहेजा हुआ। इसे फोन या कंप्यूटर पर खोल सकते हैं।'],
 ];
 export const TA_GLOSSARY7: [string,string][] = [
-  TA_GLOSSARY[0], TA_GLOSSARY[1], TA_GLOSSARY[2], TA_GLOSSARY[3], TA_GLOSSARY[4],
+  TA_GLOSSARY[0]!, TA_GLOSSARY[1]!, TA_GLOSSARY[2]!, TA_GLOSSARY[3]!, TA_GLOSSARY[4]!,
   ['First-angle / Third-angle','3D வடிவத்தை தட்டையான பேப்பரில் விரிக்கும் இரண்டு வழிகள். உங்க பள்ளி எதைப் பயன்படுத்துகிறது என்று டீச்சர் சொல்வார்.'],
-  TA_GLOSSARY[5],
+  TA_GLOSSARY[5]!,
 ];
 
 const GLOSSARY: [string,string][] = [
@@ -77,7 +77,7 @@ export default function LearnStudio({ project, visited, go }: Props) {
   const [openId, setOpenId] = useState<string>('project');
   const [lang,setLang]=useState<'en'|'ta'|'hi'>(()=>{ try{ const v=localStorage.getItem('arqora:learn-lang')||localStorage.getItem('arqora:ui-lang'); return 'en'; }catch{ return 'en'; } });
   const setLangBoth=(l:'en'|'ta'|'hi')=>{ setLang(l); try{localStorage.setItem('arqora:learn-lang',l); localStorage.setItem('arqora:ui-lang',l);}catch{} };
-  const loc=(l:Lesson)=> lang==='ta'&&TA_LESSONS[l.id]? {...l,...TA_LESSONS[l.id]}: lang==='hi'&&HI_LESSONS[l.id]? {...l,...HI_LESSONS[l.id]}: l;
+  const loc=(l:Lesson)=> lang==='ta'&&TA_LESSONS[l.id]!? {...l,...TA_LESSONS[l.id]!}: lang==='hi'&&HI_LESSONS[l.id]!? {...l,...HI_LESSONS[l.id]!}: l;
   const glossFor = (): [string,string][] => lang==='ta'? TA_GLOSSARY7 : lang==='hi'? HI_GLOSSARY : GLOSSARY;
   const { done, doneCount } = lessonProgress(project, visited);
   const pct = Math.round(doneCount / LESSONS.length * 100);
@@ -94,17 +94,17 @@ export default function LearnStudio({ project, visited, go }: Props) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 14 }}>
       {LESSONS.map((rawL, i) => { const l=loc(rawL);
         const open = openId === l.id;
-        return <section key={l.id} className={`card learn-card ${done[i] ? 'done' : ''}`} aria-label={`Lesson ${i + 1}: ${l.title}`}>
+        return <section key={l.id} className={`card learn-card ${done[i]! ? 'done' : ''}`} aria-label={`Lesson ${i + 1}: ${l.title}`}>
           <button type="button" className="row" style={{ width: '100%', background: 'none', border: 'none', textAlign: 'left', minHeight: 56 }} onClick={() => setOpenId(open ? '' : l.id)} aria-expanded={open}>
-            <span className="learn-num" aria-hidden>{done[i] ? '✓' : l.emoji}</span>
-            <span style={{ flex: 1 }}><strong style={{ fontSize: '1.08rem' }}>{l.title}</strong><span className="muted small" style={{ display: 'block' }}>{done[i] ? 'Finished — well done!' : 'Tap to open'}</span></span>
+            <span className="learn-num" aria-hidden>{done[i]! ? '✓' : l.emoji}</span>
+            <span style={{ flex: 1 }}><strong style={{ fontSize: '1.08rem' }}>{l.title}</strong><span className="muted small" style={{ display: 'block' }}>{done[i]! ? 'Finished — well done!' : 'Tap to open'}</span></span>
             <span aria-hidden>{open ? '▲' : '▼'}</span>
           </button>
           {open && <div style={{ marginTop: 6 }}>
             <p style={{ fontSize: '1.02rem', lineHeight: 1.6 }}>{l.what}</p>
             <ol style={{ lineHeight: 1.9, fontSize: '1.02rem', paddingLeft: 22 }}>{l.steps.map((s, j) => <li key={j}>{s}</li>)}</ol>
             <button className="btn learn-cta" onClick={() => go(l.ctaView)}>{l.ctaLabel} →</button>
-            {done[i] && <span className="chip ok" style={{ marginLeft: 10 }}>Done ✓</span>}
+            {done[i]! && <span className="chip ok" style={{ marginLeft: 10 }}>Done ✓</span>}
           </div>}
         </section>;
       })}

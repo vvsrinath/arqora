@@ -20,7 +20,7 @@ export function trueScaleViewBox(b:{x1:number;y1:number;x2:number;y2:number}, pa
   const wW=pageW*den, wH=pageH*den; const cx=(b.x1+b.x2)/2, cy=(b.y1+b.y2)/2;
   return `${cx-wW/2} ${cy-wH/2} ${wW} ${wH}`;
 }
-export function parseScaleDen(scale:string): number { const m=/1\s*:\s*(\d+)/.exec(scale||''); return m? Math.max(1,parseInt(m[1],10)):50; }
+export function parseScaleDen(scale:string): number { const m=/1\s*:\s*(\d+)/.exec(scale||''); return m? Math.max(1,parseInt(m[1]!,10)):50; }
 export function snapToGuides(value: number, targets: number[], tol = 6): { value: number; guide?: number } {
   let best: number | null = null;
   for (const t of targets) { if (Math.abs(value - t) <= tol && (best === null || Math.abs(value - t) < Math.abs(value - best))) best = t; }
@@ -33,7 +33,7 @@ export function placeholderImage(label: string, wMm: number, hMm: number): strin
 export interface PreflightIssue { level:'error'|'warning'|'ok'; msg:string; }
 
 export function preflight(p:ArqoraProject): PreflightIssue[] {
-  const issues:PreflightIssue[]=[]; const page=p.pages.find(x=>x.id===p.activePageId)||p.pages[0]; if(!page) return [{level:'error',msg:'No sheet page.'}];
+  const issues:PreflightIssue[]=[]; const page=p.pages.find(x=>x.id===p.activePageId)||p.pages[0]!; if(!page) return [{level:'error',msg:'No sheet page.'}];
   const subj=p.subjects.find(s=>s.id===p.activeSubjectId);
   if(!p.student.fullName) issues.push({level:'warning',msg:'Student name missing from title block (set it in Academic Profile).'});
   if(!subj?.drawingTitle && !p.name) issues.push({level:'warning',msg:'Drawing title missing.'});
@@ -48,7 +48,7 @@ export function preflight(p:ArqoraProject): PreflightIssue[] {
   const tinyText=p.shapes.filter(s=>s.kind==='text'&&((s.fontSizeMm||3.5)<1.8)); if(tinyText.length) issues.push({level:'warning',msg:`${tinyText.length} text label(s) below 1.8 mm — likely unreadable when printed.`});
   // overlapping shapes count (bbox intersections, excluding hatch fills)
   let overlaps=0; const solids=p.shapes.filter(x=>x.kind==='rect'||x.kind==='polygon');
-  for(let i2=0;i2<solids.length;i2++) for(let j=i2+1;j<solids.length;j++){ const a=solids[i2],b=solids[j]; const ba=a.points.reduce((m2,q)=>({x1:Math.min(m2.x1,q.x),y1:Math.min(m2.y1,q.y),x2:Math.max(m2.x2,q.x),y2:Math.max(m2.y2,q.y)}),{x1:1e18,y1:1e18,x2:-1e18,y2:-1e18}); const bb=b.points.reduce((m2,q)=>({x1:Math.min(m2.x1,q.x),y1:Math.min(m2.y1,q.y),x2:Math.max(m2.x2,q.x),y2:Math.max(m2.y2,q.y)}),{x1:1e18,y1:1e18,x2:-1e18,y2:-1e18}); if(!(ba.x2<bb.x1||bb.x2<ba.x1||ba.y2<bb.y1||bb.y2<ba.y1)) overlaps++; }
+  for(let i2=0;i2<solids.length;i2++) for(let j=i2+1;j<solids.length;j++){ const a=solids[i2]!,b=solids[j]!; const ba=a.points.reduce((m2,q)=>({x1:Math.min(m2.x1,q.x),y1:Math.min(m2.y1,q.y),x2:Math.max(m2.x2,q.x),y2:Math.max(m2.y2,q.y)}),{x1:1e18,y1:1e18,x2:-1e18,y2:-1e18}); const bb=b.points.reduce((m2,q)=>({x1:Math.min(m2.x1,q.x),y1:Math.min(m2.y1,q.y),x2:Math.max(m2.x2,q.x),y2:Math.max(m2.y2,q.y)}),{x1:1e18,y1:1e18,x2:-1e18,y2:-1e18}); if(!(ba.x2<bb.x1||bb.x2<ba.x1||ba.y2<bb.y1||bb.y2<ba.y1)) overlaps++; }
   if(overlaps>4) issues.push({level:'warning',msg:`${overlaps} overlapping filled shapes — check for doubled lines in grayscale.`});
   if(!issues.some(i=>i.level==='error')) issues.push({level:'ok',msg:'All configured checks passed (with warnings above if any).'});
   return issues;
@@ -83,7 +83,7 @@ export function TitleBlock({project, institutions, compact}:{project:ArqoraProje
 
 export default function SheetsStudio({project, institutions, update, notify}:Props){
   const tr=useT();
-  const page=project.pages.find(p=>p.id===project.activePageId)||project.pages[0];
+  const page=project.pages.find(p=>p.id===project.activePageId)||project.pages[0]!;
   const [grayscale,setGrayscale]=useState(false);
   const [tiled,setTiled]=useState(false);
   const [scaleMode,setScaleMode]=useState<'auto'|'true'>('auto');
@@ -156,7 +156,7 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
   };
   const addPage=()=>{ const np={id:uid(),name:`Sheet ${project.pages.length+1}`,size:'A3' as const,orientation:'landscape' as const,widthMm:420,heightMm:297,marginMm:10,shapeIds:[],imageIds:[]}; update(p=>({...p,pages:[...p.pages,np],activePageId:np.id})); };
   const dupPage=()=>{ const np={...page,id:uid(),name:page.name+' copy'}; update(p=>({...p,pages:[...p.pages,np],activePageId:np.id})); };
-  const delPage=()=>{ if(project.pages.length<=1) return notify('Keep at least one sheet.'); update(p=>{ const pages=p.pages.filter(x=>x.id!==page.id); return {...p,pages,activePageId:pages[0].id}; }); };
+  const delPage=()=>{ if(project.pages.length<=1) return notify('Keep at least one sheet.'); update(p=>{ const pages=p.pages.filter(x=>x.id!==page.id); return {...p,pages,activePageId:pages[0]!.id}; }); };
 
   const knockout = async (img: PlacedImage) => {
     try {
@@ -166,7 +166,7 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
       const ctx = c.getContext('2d')!; ctx.drawImage(im, 0, 0, c.width, c.height);
       const data = ctx.getImageData(0, 0, c.width, c.height);
       for (let i = 0; i < data.data.length; i += 4) {
-        const lum = 0.299 * data.data[i] + 0.587 * data.data[i + 1] + 0.114 * data.data[i + 2];
+        const lum = 0.299 * data.data[i]! + 0.587 * data.data[i + 1]! + 0.114 * data.data[i + 2]!;
         data.data[i + 3] = lum > 248 ? 0 : lum > 232 ? Math.round((248 - lum) / 16 * 255) : 255;
       }
       ctx.putImageData(data, 0, 0);
@@ -182,7 +182,7 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
       const { zipSync, strToU8 } = await import('fflate');
       const files: Record<string,Uint8Array> = {};
       const printBlocks: string[] = [];
-      for (let idx=0; idx<project.pages.length; idx++){ const pg=project.pages[idx];
+      for (let idx=0; idx<project.pages.length; idx++){ const pg=project.pages[idx]!;
         const shapes=sheetShapes(project,pg.id);
         const svg=shapesToSvg(shapes,pg.widthMm,pg.heightMm,`${project.name} — ${pg.name}`);
         const inner=svg.replace('<svg ', `<svg width="${pg.widthMm}mm" height="${pg.heightMm}mm" `);
@@ -230,7 +230,7 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
       <h2 style={{marginTop:0}}>{tr('sheets.title')}</h2>
       <div className="row wrap">
         <label style={{margin:0}}>Page<select value={page.id} onChange={e=>update(p=>({...p,activePageId:e.target.value}))} style={{width:160,marginLeft:6}}>{project.pages.map(pg=><option key={pg.id} value={pg.id}>{pg.name} ({pg.size})</option>)}</select></label>
-        <label style={{margin:0}}>Size<select value={page.size} onChange={e=>{ if(e.target.value==='CUSTOM'){ setPage({size:'CUSTOM'}); return; } const s=SHEET_SIZES[e.target.value]; const land=page.orientation==='landscape'; setPage({size:e.target.value,widthMm:land?Math.max(s.w,s.h):Math.min(s.w,s.h),heightMm:land?Math.min(s.w,s.h):Math.max(s.w,s.h)}); }} style={{width:110,marginLeft:6}}>{Object.keys(SHEET_SIZES).map(s=><option key={s}>{s}</option>)}<option value="CUSTOM">Custom</option></select></label>
+        <label style={{margin:0}}>Size<select value={page.size} onChange={e=>{ if(e.target.value==='CUSTOM'){ setPage({size:'CUSTOM'}); return; } const s=SHEET_SIZES[e.target.value]!; const land=page.orientation==='landscape'; setPage({size:e.target.value,widthMm:land?Math.max(s.w,s.h):Math.min(s.w,s.h),heightMm:land?Math.min(s.w,s.h):Math.max(s.w,s.h)}); }} style={{width:110,marginLeft:6}}>{Object.keys(SHEET_SIZES).map(s=><option key={s}>{s}</option>)}<option value="CUSTOM">Custom</option></select></label>
         {page.size==='CUSTOM' && <><label style={{margin:0}}>W mm<input type="number" value={page.widthMm} onChange={e=>setPage({widthMm:Math.max(50,+e.target.value)})} style={{width:80,marginLeft:6}}/></label><label style={{margin:0}}>H mm<input type="number" value={page.heightMm} onChange={e=>setPage({heightMm:Math.max(50,+e.target.value)})} style={{width:80,marginLeft:6}}/></label></>}
         <label style={{margin:0}}>Orientation<select value={page.orientation} onChange={e=>{ const o=e.target.value; setPage({orientation:o,widthMm:o==='landscape'?Math.max(page.widthMm,page.heightMm):Math.min(page.widthMm,page.heightMm),heightMm:o==='landscape'?Math.min(page.widthMm,page.heightMm):Math.max(page.widthMm,page.heightMm)}); }} style={{width:120,marginLeft:6}}><option value="landscape">Landscape</option><option value="portrait">Portrait</option></select></label>
         <label style={{margin:0}}>Margin mm<input type="number" value={page.marginMm} onChange={e=>setPage({marginMm:+e.target.value})} style={{width:80,marginLeft:6}}/></label>
@@ -266,7 +266,7 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
             <div style={{flex:1,position:'relative',overflow:'hidden'}} dangerouslySetInnerHTML={{__html:drawingSvg(page.widthMm,page.heightMm)}}/>
             {project.images.filter(i=>i.pageId===page.id).map(img=>{ const pos = dragPrev?.id===img.id? dragPrev : img; const cr = img.crop || {l:0,t:0,r:0,b:0}; const vw = Math.max(0.1, 1-cr.l-cr.r), vh = Math.max(0.1, 1-cr.t-cr.b);
               const rot = (pos as any).rotDeg ?? img.rotateDeg ?? 0; const dispW = (pos as any).wMm ?? img.wMm; const dispH = (pos as any).hMm ?? img.hMm;
-              const handles = selImg===img.id ? (['nw','n','ne','e','se','s','sw','w'] as const).map(hd=>{ const posMap: Record<string,[string,string]> = {nw:['0%','0%'],n:['50%','0%'],ne:['100%','0%'],e:['100%','50%'],se:['100%','100%'],s:['50%','100%'],sw:['0%','100%'],w:['0%','50%']}; const [lx,ty]=posMap[hd]; const cur = hd.includes('e')?'ew-resize': hd.includes('w')?'ew-resize': hd.includes('n')||hd.includes('s')?'ns-resize':'move'; return <div key={hd} data-handle={hd} aria-label={`Resize ${hd}`} style={{position:'absolute',left:lx,top:ty,transform:'translate(-50%,-50%)',width:16,height:16,minWidth:16,minHeight:16,borderRadius:4,background:'#fff',border:'2px solid #B4552D',cursor:cur,zIndex:6,pointerEvents:'auto'}}/>; }) : null;
+              const handles = selImg===img.id ? (['nw','n','ne','e','se','s','sw','w'] as const).map(hd=>{ const posMap: Record<string,[string,string]> = {nw:['0%','0%'],n:['50%','0%'],ne:['100%','0%'],e:['100%','50%'],se:['100%','100%'],s:['50%','100%'],sw:['0%','100%'],w:['0%','50%']}; const [lx,ty]=posMap[hd]!; const cur = hd.includes('e')?'ew-resize': hd.includes('w')?'ew-resize': hd.includes('n')||hd.includes('s')?'ns-resize':'move'; return <div key={hd} data-handle={hd} aria-label={`Resize ${hd}`} style={{position:'absolute',left:lx,top:ty,transform:'translate(-50%,-50%)',width:16,height:16,minWidth:16,minHeight:16,borderRadius:4,background:'#fff',border:'2px solid #B4552D',cursor:cur,zIndex:6,pointerEvents:'auto'}}/>; }) : null;
               return <div key={img.id} style={{position:'absolute',left:`${pos.xMm/page.widthMm*100}%`,top:`${pos.yMm/page.heightMm*100}%`,width:`${dispW/page.widthMm*100}%`,height:`${dispH/page.heightMm*100}%`}}>
                 <div role="button" tabIndex={0} aria-label={`Image ${img.name} — drag to move, corner handles to resize, top handle to rotate`} style={{position:'absolute',inset:0,overflow:'visible',outline:'none',cursor:'move',touchAction:'none',transform:`rotate(${rot}deg)`}}
                 onPointerDown={e=>{ e.preventDefault(); const handleEl=(e.target as HTMLElement).closest?.('[data-handle]') as HTMLElement|null; const handle=handleEl?.dataset.handle; const parent=(e.currentTarget.parentElement as HTMLElement).parentElement as HTMLElement; const r=parent.getBoundingClientRect(); (window as any).__dragScale={rx:r.width/page.widthMm, ry:r.height/page.heightMm};
@@ -317,7 +317,7 @@ export default function SheetsStudio({project, institutions, update, notify}:Pro
             <label style={{margin:0}}>Blend<select value={img.blendMode||'normal'} onChange={e=>setImg({blendMode:e.target.value})} style={{width:112,marginLeft:6}}><option value="normal">Normal</option><option value="multiply">Multiply</option><option value="overlay">Overlay</option></select></label>
             <label style={{margin:0}}>Frame<select value={img.frameShape||'rect'} onChange={e=>setImg({frameShape:e.target.value})} style={{width:104,marginLeft:6}}><option value="rect">Rectangle</option><option value="circle">Circle</option><option value="arch">Arch top</option></select></label>
             <button className={`btn small ${img.knockoutWhite?'':'secondary'}`} onClick={()=>knockout(img)}>{img.knockoutWhite?'✓ White knocked out':'Knock out white bg'}</button>
-            <span className="row" style={{gap:4}} aria-label="Crop percentages">{(['l','t','r','b'] as const).map(k=><label key={k} style={{margin:0,textTransform:'uppercase'}}>{k}<input type="number" min={0} max={80} value={Math.round((cr[k]||0)*100)} onChange={e=>setImg({crop:{...cr,[k]:Math.max(0,Math.min(0.8,(+e.target.value||0)/100))}})} style={{width:58,marginLeft:4}}/>%</label>)}</span>
+            <span className="row" style={{gap:4}} aria-label="Crop percentages">{(['l','t','r','b'] as const).map(k=><label key={k} style={{margin:0,textTransform:'uppercase'}}>{k}<input type="number" min={0} max={80} value={Math.round((cr[k]!||0)*100)} onChange={e=>setImg({crop:{...cr,[k]:Math.max(0,Math.min(0.8,(+e.target.value||0)/100))}})} style={{width:58,marginLeft:4}}/>%</label>)}</span>
             <button className="btn small danger" onClick={()=>{ update(p=>({...p,images:p.images.filter(x=>x.id!==img.id)})); setSelImg(null); }}>Remove</button>
           </div>; })()}
         <div className="card" style={{marginTop:12}}>
