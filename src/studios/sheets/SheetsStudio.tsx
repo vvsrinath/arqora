@@ -10,7 +10,7 @@ import { getPerfSettings, loadImg, drawDownscaled } from '../../core/perf';
 import { buildSheetPdf, downloadBlob } from '../../core/storage/arch';
 import { loadAuditSummary, auditHash } from '../../core/rulesets';
 
-interface Props { project: ArqoraProject; institutions: Institution[]; update:(fn:(p:ArqoraProject)=>ArqoraProject)=>void; notify:(m:string)=>void; goCampus?:()=>void; }
+interface Props { project: ArqoraProject; institutions: Institution[]; update:(fn:(p:ArqoraProject)=>ArqoraProject)=>void; notify:(m:string)=>void; goCampus?:()=>void; goDraw?:()=>void; }
 
 export function sheetShapes(project: ArqoraProject, pageId: string): Shape[] {
   const page = project.pages.find(pg => pg.id === pageId);
@@ -82,7 +82,7 @@ export function TitleBlock({project, institutions, compact}:{project:ArqoraProje
   </div>;
 }
 
-export default function SheetsStudio({project, institutions, update, notify, goCampus}:Props){
+export default function SheetsStudio({project, institutions, update, notify, goCampus, goDraw}:Props){
   const tr=useT();
   const page=project.pages.find(p=>p.id===project.activePageId)||project.pages[0]!;
   const [grayscale,setGrayscale]=useState(false);
@@ -244,6 +244,7 @@ export default function SheetsStudio({project, institutions, update, notify, goC
       ))}
       <button className="btn small secondary" onClick={addPage}>+ Sheet</button>
       <span className="spacer" />
+      <button className="btn btn-primary-cta" onClick={()=>document.getElementById('sheets-preflight')?.scrollIntoView({behavior:'smooth',block:'start'})} title="Jump to preflight checks and PDF export">Export PDF / Print →</button>
       <button className="btn small secondary" onClick={dupPage}>Duplicate</button>
       <button className="btn small danger" onClick={delPage}>Delete</button>
       <label className="btn small btn-primary-cta" style={{ cursor: 'pointer' }}>＋ Place image<input type="file" accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; if (f) onImage(f); }} /></label>
@@ -326,12 +327,16 @@ export default function SheetsStudio({project, institutions, update, notify, goC
             <button className="btn small danger" style={{ marginTop: 10, width: '100%' }} onClick={() => { update(p => ({ ...p, images: p.images.filter(x => x.id !== img.id) })); setSelImg(null); }}>Remove image</button>
           </div>; })()}
 
-        <div className="panel">
+        <div className="panel" id="sheets-preflight">
           <h4>{tr('sheets.preflight')} <span className={`chip ${errors.length ? 'err' : warnings.length ? 'warn' : 'ok'}`}>{status}</span></h4>
           {issues.map((i, x) => <div key={x} className="row" style={{ marginBottom: 6 }}><span className={`chip ${i.level === 'error' ? 'err' : i.level === 'warning' ? 'warn' : 'ok'}`}>{i.level}</span><span className="small">{i.msg}</span></div>)}
-          {!project.student.fullName && <button className="btn small secondary" style={{ marginTop: 6, width: '100%' }} onClick={() => goCampus?.()}>✏️ Fix: Add my name (Academic Profile)</button>}
-          {!project.shapes.some(x => x.name.toLowerCase().includes('north')) && <button className="btn small secondary" style={{ marginTop: 6, width: '100%' }} onClick={() => { const arr = [{ id: uid(), kind: 'polyline' as const, layerId: 'annotations', name: 'North arrow', points: [{ x: 200, y: 600 }, { x: 260, y: 520 }, { x: 200, y: 560 }, { x: 140, y: 520 }, { x: 200, y: 600 }], stroke: '#111827', strokeWidthMm: 0.5, fill: 'none', fillOpacity: 1, opacity: 1, dash: '' }]; update(pr => ({ ...pr, shapes: [...pr.shapes, ...arr] })); notify('North arrow added — move/rotate it in Draw.'); }}>🧭 Fix: Add north arrow</button>}
-          {project.shapes.some(x => x.strokeWidthMm < 0.13) && <button className="btn small secondary" style={{ marginTop: 6, width: '100%' }} onClick={() => { update(pr => ({ ...pr, shapes: pr.shapes.map(x => x.strokeWidthMm < 0.13 ? { ...x, strokeWidthMm: 0.18 } : x) })); notify('Thin lines thickened to 0.18 mm. Undo in Draw/Home if needed.'); }}>✏️ Fix: Thicken thin lines to 0.18 mm</button>}
+          {!project.student.fullName && <button className="btn small secondary" style={{ marginTop: 6, width: '100%' }} onClick={() => goCampus?.()}>⚡ Fix automatically: Add my name (Academic Profile)</button>}
+          {!project.shapes.some(x => x.name.toLowerCase().includes('north')) && <button className="btn small secondary" style={{ marginTop: 6, width: '100%' }} onClick={() => { const arr = [{ id: uid(), kind: 'polyline' as const, layerId: 'annotations', name: 'North arrow', points: [{ x: 200, y: 600 }, { x: 260, y: 520 }, { x: 200, y: 560 }, { x: 140, y: 520 }, { x: 200, y: 600 }], stroke: '#111827', strokeWidthMm: 0.5, fill: 'none', fillOpacity: 1, opacity: 1, dash: '' }]; update(pr => ({ ...pr, shapes: [...pr.shapes, ...arr] })); notify('North arrow added — move/rotate it in Draw.'); }}>⚡ Fix automatically: Add north arrow</button>}
+          {project.shapes.some(x => x.strokeWidthMm < 0.13) && <button className="btn small secondary" style={{ marginTop: 6, width: '100%' }} onClick={() => { update(pr => ({ ...pr, shapes: pr.shapes.map(x => x.strokeWidthMm < 0.13 ? { ...x, strokeWidthMm: 0.13 } : x) })); notify('Thin lines set to the 0.13 mm print minimum. Undo in Draw/Home if needed.'); }}>⚡ Fix automatically: Lines thinner than 0.13 mm → set to 0.13 mm</button>}
+          {project.shapes.some(x => x.kind==='text' && ((x.fontSizeMm||3.5) < 1.8)) && <button className="btn small secondary" style={{ marginTop: 6, width: '100%' }} onClick={() => { update(pr => ({ ...pr, shapes: pr.shapes.map(x => (x.kind==='text' && (x.fontSizeMm||3.5) < 1.8) ? { ...x, fontSizeMm: 2 } : x) })); notify('Tiny labels raised to 2 mm — still readable at arm’s length, redraw bigger in Draw if your jury sits far.'); }}>⚡ Fix automatically: Labels under 1.8 mm → set to 2 mm</button>}
+          {!project.institutionId && <button className="btn small secondary" style={{ marginTop: 6, width: '100%' }} onClick={() => goCampus?.()}>⚡ Fix automatically: Choose my institution (Academic Profile)</button>}
+          {issues.some(i => i.msg.includes('overlapping filled shapes')) && goDraw && <button className="btn small secondary" style={{ marginTop: 6, width: '100%' }} onClick={() => { goDraw(); notify('Overlapping filled shapes flagged — in Draw, select the doubled area, merge or erase the duplicate, then return to Sheets.'); }}>⚡ Fix automatically: Open in Draw to check overlapping shapes</button>}
+          {project.images.some(i => i.pageId===page.id && (1200/(i.wMm/25.4)) < 150) && <button className="btn small secondary" style={{ marginTop: 6, width: '100%' }} onClick={() => document.getElementById('sheets-placed')?.scrollIntoView({behavior:'smooth',block:'start'})}>⚡ Fix automatically: Review placed image sizes (below)</button>}
           {warnings.length > 0 && <label style={{ display: 'flex', gap: 8, marginTop: 8 }}><input type="checkbox" style={{ width: 'auto' }} checked={ackWarn} onChange={e => setAckWarn(e.target.checked)} /> I acknowledge the warnings above.</label>}
           <button className="btn btn-primary-cta" style={{ marginTop: 10, width: '100%' }} onClick={directPdf} disabled={!!errors.length||pdfBusy}>{pdfBusy?'Making PDF…':'⬇ Export PDF (direct, no print dialog)'}</button>
           <button className="btn small secondary" style={{ marginTop: 6, width: '100%' }} onClick={printPdf} disabled={!!errors.length}>Print via browser (fully vector lines)</button>
@@ -346,7 +351,7 @@ export default function SheetsStudio({project, institutions, update, notify, goC
           <p className="muted small">Standards: {getAllStandards().find(s => s.id === project.standardsProfileId)?.name || project.standardsProfileId} ({getAllStandards().find(s => s.id === project.standardsProfileId)?.verificationStatus || 'custom'}). “Verified” only when preflight shows Ready.</p>
         </div>
 
-        <div className="panel">
+        <div className="panel" id="sheets-placed">
           <h4>{tr('sheets.placed')}</h4>
           {project.images.filter(i => i.pageId === page.id).length === 0 ? <p className="muted">None yet — tap “＋ Place image” above, then drag it on the sheet.</p> : project.images.filter(i => i.pageId === page.id).map(img => (
             <div key={img.id} className="row wrap" style={{ marginBottom: 8, opacity: selImg === img.id ? 1 : undefined }}><button className="btn small secondary" style={{ flex: 1, textAlign: 'left' }} onClick={() => setSelImg(img.id)}>{img.name}</button><span className="chip mono">{img.wMm.toFixed(0)}×{img.hMm.toFixed(0)}</span>

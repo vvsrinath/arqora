@@ -274,3 +274,13 @@
 - Wall openings: tapping a Door/Double-Door/Window block ON a wall punches an opening (900/1500 mm) centred at the tap, splits the wall into pieces, and aligns the block to the wall direction (window centred on the wall). Verified live: toast + door placed in gap, shapes 26→30, zero console errors.
 - Tests: 115 pass (wall centreline/opening geometry, title-block lines, sheet viewBox auto/true-scale, storage helpers).
 - Honest trade-off: direct PDF is a 300-DPI raster embed (not vector) — labelled in the UI; use Print (browser) for vector lines.
+
+## 3.8.0 — Canvas-first Draw, guided workflow, touch gestures
+- Draw UX rebuilt around the canvas: full-height canvas (no more fixed 560px box), floating pill toolbar centred over the canvas (desktop) / thumb dock (mobile), slide-over Properties inspector on desktop and draggable half-screen bottom sheet on mobile (peek/half/full detents), More settings as an overlay panel/bottom sheet, beginner tools as a floating dock, undo/redo as a left-edge dock. Duplicate selection toolbar and hint paragraph removed (inspector + status bar carry it).
+- Mobile navigation capped at 4 tabs (Home · Trace · Draw · Sheets) + More drawer with all other studios. Header/bottom dock auto-hide while a finger is drawing on the canvas and return on lift.
+- Guided handoffs: "Send Vectors to Draw →" (Trace, enabled after tracing), "Place on Sheet →" (Draw canvas pill), "Export PDF / Print →" (Sheets tabs row, scrolls to preflight). New projects default to A3 landscape @ 1:100 mm; the New dialog leads with one-tap "New Sketch" and tucks naming under Advanced Setup.
+- Touch: 2-finger tap = Undo, 3-finger tap = Redo (status-bar hint); snap crosshair renders exactly 45 px above the finger during touch drafting with live mm coordinates (restores the lost loupe); Snap ON / Angle lock / Light-mode pills in the status bar + Snap panel, angle-lock select highlights when active.
+- Trust signals: header chip now reads "Saved locally • Just now/2m ago/…" (real timestamp, ticking), one-tap "Backup .arch" chip appears when the last export is >7 days old.
+- Sheets preflight: every fix renamed "Fix automatically" and snap-to-standard (thin lines → exactly 0.13 mm); new auto-fixes for tiny labels (→2 mm), missing institution, overlapping shapes (→ Draw), low-DPI placed images (→ placed list). Anchors added for scroll-to.
+- Tests: 117 unit/render + 3/3 Playwright E2E (spec updated to the New Sketch flow).
+- Verified live: floating strip + Snap badge + Next pill, auto-hide class on canvas touch, line/wall draw, crosshair centre exactly 45px above touch point, 2-finger undo / 3-finger redo shape counts, 4-tab bar + More drawer, Trace/Sheets pills, New Sketch A3@1:100 creation (cleaned up after).

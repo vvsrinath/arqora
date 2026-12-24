@@ -79,7 +79,7 @@ export function makeShape(partial: Partial<Shape>): Shape {
 export function newProject(name: string): ArqoraProject {
   const now = new Date().toISOString();
   return {
-    schemaVersion: CURRENT_SCHEMA, id: uid(), name, createdAt: now, updatedAt: now, revision: 1, units: 'mm', scale: '1:50',
+    schemaVersion: CURRENT_SCHEMA, id: uid(), name, createdAt: now, updatedAt: now, revision: 1, units: 'mm', scale: '1:100', // smart default: A3 @ 1:100, ready to draw (change anytime in Sheets/More)
     shapes: [], layers: DEFAULT_LAYERS.map(l => ({...l})), pages: [{ id: uid(), name: 'Sheet 1', size: 'A3', orientation: 'landscape', widthMm: 420, heightMm: 297, marginMm: 10, shapeIds: [], imageIds: [] }],
     activePageId: '', images: [], orthoBoxes: [{ id: uid(), name: 'Block A', x:0,y:0,z:0,w:3000,d:2000,h:3000 },{ id: uid(), name: 'Block B', x:2000,y:500,z:0,w:1500,d:1500,h:1800 }],
     projection: 'first', institutionId: '', student: defaultStudent(), subjects: [], activeSubjectId: '', reviews: [], calibration: null, standardsProfileId: 'in-general',

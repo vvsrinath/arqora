@@ -7,8 +7,7 @@ async function ensureProject(page: any) {
   const newBtn = page.getByRole('button', { name: /New project/ }).first();
   if (await newBtn.isVisible().catch(() => false)) {
     await newBtn.click();
-    await page.getByPlaceholder(/Studio Residence/).fill('E2E House');
-    await page.getByRole('button', { name: /Create & open Draw/ }).click();
+    await page.getByRole('button', { name: /New Sketch/ }).click();
     await page.waitForTimeout(800);
   }
   // wait until the project is actually persisted + loaded (async IndexedDB on slow devices)
@@ -30,8 +29,7 @@ test('create project -> draw line -> export .arch', async ({ page }) => {
   const openBtn = page.getByRole('button', { name: /Open Studio/ });
   if (await openBtn.isVisible().catch(() => false)) await openBtn.click();
   await page.getByRole('button', { name: /New project/ }).first().click();
-  await page.getByPlaceholder(/Studio Residence/).fill('E2E House');
-  await page.getByRole('button', { name: /Create & open Draw/ }).click();
+  await page.getByRole('button', { name: /New Sketch/ }).click();
   await expect(page.locator('.canvas-wrap svg')).toBeVisible();
   await expect.poll(() => shapesCount(page), { timeout: 15000 }).toBeGreaterThanOrEqual(0);
 

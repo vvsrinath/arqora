@@ -30,9 +30,9 @@ export function tracedRoomDims(shapes: {kind:string;name:string;points:{x:number
   }
   return out;
 }
-interface Props { project: ArqoraProject; update:(fn:(p:ArqoraProject)=>ArqoraProject,label?:string)=>void; notify:(m:string)=>void; }
+interface Props { project: ArqoraProject; update:(fn:(p:ArqoraProject)=>ArqoraProject,label?:string)=>void; notify:(m:string)=>void; goDraw?:()=>void; }
 
-export default function TraceStudio({project, update, notify}:Props){
+export default function TraceStudio({project, update, notify, goDraw}:Props){
   const tr=useT();
   const [img,setImg]=useState<HTMLImageElement|null>(null);
   const [imgName,setImgName]=useState('');
@@ -277,6 +277,7 @@ export default function TraceStudio({project, update, notify}:Props){
         <h2 style={{marginTop:0}}>{tr('trace.title')}</h2>
         <p className="muted">Original photo is never overwritten. Step 1: import. Step 2: drag corners to sheet edges (auto-guess: full photo). Step 3: clean. Step 4: vectorise. Step 5: calibrate scale. Step 6: compare &amp; export from Draw.</p>
         {(()=>{ const stage = !img?0 : !cornersTouched?1 : !binary?2 : !generatedIds.length?3 : !project.calibration?4:5; const names=['Photograph','Correct','Clean','Trace','Calibrate','Verify']; return <div className="row wrap" style={{marginTop:6}} aria-label="Trace progress">{names.map((n,i)=><button key={n} type="button" className={`chip ${i===stage?'ok':i<stage?'':'warn'}`} style={i===stage?{background:'#1C1B17',color:'#fff',borderColor:'#1C1B17'}:undefined} onClick={()=>document.getElementById('trace-step-'+i)?.scrollIntoView({behavior:'smooth',block:'start'})}>{i+1} {n}</button>)}</div>; })()}
+        {goDraw && <div className="row" style={{marginTop:10}} role="region" aria-label="Next step"><span className="muted small">{generatedIds.length? `${generatedIds.length} vector shape(s) ready — refine them in Draw.` : 'Finish Step 4 (Generate vectors) — then continue in Draw.'}</span><span className="spacer"/><button className="btn btn-primary-cta" disabled={!generatedIds.length} onClick={()=>{ goDraw(); notify('Vectors are in Draw — select, reshape, dimension and place them on a Sheet from there.'); }}>Send Vectors to Draw →</button></div>}
         <div className="row wrap">
           <input ref={fileRef} type="file" accept="image/*,.pdf,application/pdf" hidden onChange={e=>{const f=e.target.files?.[0]; if(f) loadFile(f); e.target.value='';}}/>
           <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={e=>{const f=e.target.files?.[0]; if(f) loadFile(f); e.target.value='';}}/>

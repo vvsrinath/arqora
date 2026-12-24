@@ -608,14 +608,14 @@ describe('wall punch openings + direct pdf + autosave safety (3.7)',()=>{
     expect(rows).toContainEqual(['Drawing title','Library Plan']);
     expect(rows).toContainEqual(['Student','Test Student']);
     expect(rows).toContainEqual(['Projection','Third-angle']);
-    expect(rows).toContainEqual(['Scale · Sheet · Date','1:50 · 2 · 2026-01-01']);
+    expect(rows).toContainEqual(['Scale · Sheet · Date','1:100 · 2 · 2026-01-01']); // smart default for new projects
   });
   it('sheet viewBox auto-fit pads bbox; true-scale uses scale denominator',()=>{
     const p=newProject('VB'); p.shapes=[mk2({kind:'line',points:[{x:1000,y:1000},{x:3000,y:2000}]})];
     const page=p.pages[0]!;
     const vb=sheetViewBoxFor(p,page,'auto').split(' ').map(Number);
     expect(vb[0]).toBeCloseTo(920); expect(vb[2]).toBeCloseTo(2160); expect(vb[3]).toBeCloseTo(1160);
-    const vt=sheetViewBoxFor(p,page,'true').split(' ').map(Number);
+    const vt=sheetViewBoxFor({...(p as any),scale:'1:50'},page,'true').split(' ').map(Number);
     expect(vt[2]).toBe(page.widthMm*50); expect(vt[3]).toBe(page.heightMm*50);
   });
   it('storage safety helpers never crash without IndexedDB (jsdom)',async()=>{
@@ -626,5 +626,24 @@ describe('wall punch openings + direct pdf + autosave safety (3.7)',()=>{
   it('direct PDF builder fails clearly where canvas is unavailable (jsdom)',async()=>{
     const p=newProject('PDF'); p.shapes=[mk2({points:[{x:0,y:0},{x:100,y:0}]})];
     await expect(buildSheetPdf(p,p.pages[0]!)).rejects.toThrow(/canvas/i);
+  });
+});
+
+import { fingerTapAction } from '../src/studios/vector/VectorStudio';
+describe('v3.8 guided workflow + gestures',()=>{
+  it('two-finger tap undo, three-finger tap redo, slow taps ignored',()=>{
+    expect(fingerTapAction(2,120)).toBe('undo');
+    expect(fingerTapAction(3,120)).toBe('redo');
+    expect(fingerTapAction(4,300)).toBe('redo');
+    expect(fingerTapAction(2,600)).toBeNull();
+    expect(fingerTapAction(1,100)).toBeNull();
+    expect(cadPrompt('line',0,'',false)).toMatch(/tap start point/i);
+  });
+  it('new projects default to A3-mechanicals: A3 paper at 1:100 ready to draw',()=>{
+    const p=newProject('Smart Default');
+    expect(p.scale).toBe('1:100');
+    expect(p.pages[0]!.size).toBe('A3'); expect(p.pages[0]!.orientation).toBe('landscape');
+    expect(p.pages[0]!.widthMm).toBe(420); expect(p.pages[0]!.heightMm).toBe(297);
+    expect(p.units).toBe('mm'); expect(p.shapes).toEqual([]);
   });
 });

@@ -5,6 +5,10 @@
 - [x] Wall openings: door/window block tapped on a wall punches + aligns to it
 - [x] Direct PDF generation (300 DPI render, true page size, no print dialog) + browser Print kept for vectors
 - [x] Autosave safety net: previous-version backup in IndexedDB, recovered-autosave banner, storage-full warnings, pagehide flush
+- [x] Canvas-first Draw: floating toolbar/inspector overlays, full-height canvas, bottom-sheet panels on mobile (draggable), auto-hide chrome while drawing
+- [x] 4-tab mobile bar (Home/Trace/Draw/Sheets) + More drawer; Next-Step pills (Trace→Draw→Sheets→Export)
+- [x] Touch: 2-finger undo / 3-finger redo, offset snap crosshair (45px), Snap/Angle/Light mode badges; live 'Saved locally • Xm ago' + 1-tap Backup .arch
+- [x] Smart defaults: New Sketch = A3 @1:100 in one tap (Advanced Setup collapsible); Sheets preflight auto-fixes (0.13mm lines, 2mm labels, north arrow, institution, overlaps, image DPI)
 - [x] Trace: import, perspective, clean, centreline + filled, calibrate, compare
 - [x] Orthographic: first/third angle, aligned views, conflicts, ambiguity, extrude, iso fallback
 - [x] Sheets: A0-A4, title block, grayscale, preflight, print PDF, tiling

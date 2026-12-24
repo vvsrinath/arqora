@@ -25,8 +25,8 @@ type View='landing'|'home'|'projects'|'learn'|'trace'|'draw'|'ortho'|'sheets'|'c
 const NAV:{id:View;label:string;icon:string}[]=[
   {id:'home',label:'Home',icon:'⌂'},{id:'learn',label:'Learn',icon:'★'},{id:'projects',label:'My Drawings',icon:'▦'},{id:'trace',label:'Trace',icon:'◐'},{id:'draw',label:'Draw',icon:'✎'},{id:'ortho',label:'Orthographic Lab',icon:'⧈'},{id:'sheets',label:'Sheets',icon:'⎙'},{id:'campus',label:'Academic Profile',icon:'§'},{id:'portfolio',label:'Arch Profile',icon:'▣'},{id:'review',label:'Review',icon:'✓'},{id:'utilities',label:'Utilities',icon:'⚙'},{id:'settings',label:'Settings',icon:'☰'},
 ];
-const MOBILE:View[]=['trace','draw','ortho','sheets','utilities'];
-const MOBILE_LABELS: Partial<Record<View,string>> = { trace:'Trace', draw:'Draw', ortho:'Ortho', sheets:'Sheets', utilities:'Tools' };
+const MOBILE:View[]=['home','trace','draw','sheets']; // 4 core workflow stages; everything else lives in the More drawer
+const MOBILE_LABELS: Partial<Record<View,string>> = { home:'Home', trace:'Trace', draw:'Draw', sheets:'Sheets' };
 
 type Theme='light'|'dark'|'system'|'highcontrast';
 type Mode='beginner'|'standard'|'advanced';
@@ -50,6 +50,15 @@ class StudioErrorBoundary extends React.Component<{ children: React.ReactNode; r
   }
 }
 
+function relSaved(ts: number | null, now: number): string {
+  if (!ts) return 'Saved locally';
+  const sec = Math.floor((now - ts) / 1000);
+  if (sec < 20) return 'Just now';
+  if (sec < 60) return sec + 's ago';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return min + 'm ago';
+  return new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
 export default function App(){
   const [projects,setProjects]=useState<ArqoraProject[]>([]);
   const [loadingProjects,setLoadingProjects]=useState(true);
@@ -65,6 +74,9 @@ export default function App(){
   const [textSize,setTextSize]=useState<number>(()=>ls('arqora:textsize',15));
   const [institutions,setInstitutionsState]=useState<Institution[]>(()=>ls('arqora:institutions',[]));
   const [toast,setToast]=useState(''); const [saveState,setSaveState]=useState<'saved'|'saving'|'error'>('saved');
+  const [lastSavedAt,setLastSavedAt]=useState<number|null>(null); const [nowTick,setNowTick]=useState(()=>Date.now());
+  const [moreDrawer,setMoreDrawer]=useState(false);
+  const [backupDue,setBackupDue]=useState<boolean>(()=>{ try{ const t=+(JSON.parse(localStorage.getItem('arqora:last-export')||'0')); return !t || (Date.now()-t)>7*24*3600*1000; }catch{ return false; } });
   const [recovered,setRecovered]=useState<ArqoraProject[]>([]);
   const [storageWarn,setStorageWarn]=useState<{usedMB:number;quotaMB:number}|null>(null);
   const projectRef=useRef<ArqoraProject|null>(null);
@@ -95,6 +107,8 @@ export default function App(){
     setShowInstallGuide(true);
   };
   const dismissInstall=()=>{ setInstallDismissed(true); try{localStorage.setItem('arqora:install-dismissed',JSON.stringify(Date.now()));}catch{} };
+  // Auto-hide header + bottom dock while drawing on small screens — canvas gets every pixel; chrome returns on finger lift.
+  useEffect(()=>{ const dn=(e:PointerEvent)=>{ const t=e.target as HTMLElement|null; if(t?.closest?.('.draw-canvas')) document.body.classList.add('drawing-active'); }; const up=()=>document.body.classList.remove('drawing-active'); window.addEventListener('pointerdown',dn,true); window.addEventListener('pointerup',up,true); window.addEventListener('pointercancel',up,true); return ()=>{ window.removeEventListener('pointerdown',dn,true); window.removeEventListener('pointerup',up,true); window.removeEventListener('pointercancel',up,true); document.body.classList.remove('drawing-active'); }; },[]);
   const goView=useCallback((v:View)=>{ setView(v); setVisited(prev=>{ if(prev[v]!) return prev; const n={...prev,[v]:true}; try{localStorage.setItem('arqora:visited',JSON.stringify(n));}catch{} return n; }); },[]);
   const undoStack=useRef<{proj:ArqoraProject;label:string}[]>([]); const redoStack=useRef<ArqoraProject[]>([]);
   const saveTimer=useRef<any>(null); const fileRef=useRef<HTMLInputElement>(null);
@@ -114,11 +128,12 @@ export default function App(){
   // Shared class preset (?preset=...): stash on load, apply once a project is ready
   useEffect(()=>{ try{ const q=new URLSearchParams(location.search).get('preset'); if(q){ const d=decodePreset(q); if(d) stashPendingPreset(d); const u=new URL(location.href); u.searchParams.delete('preset'); history.replaceState(null,'',u.toString()); } }catch{} },[]);
   useEffect(()=>{ if(!project||loadingProjects) return; const pend=takePendingPreset(); if(pend){ const np=applyPresetToProject(project,pend); setProject(np); setTimeout(()=>persist(np),400); notify('Class preset applied: college, subject, roll no., sheet and projection are set. Check Campus to customise.'); } },[project?.id,loadingProjects]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{ const iv=setInterval(()=>setNowTick(Date.now()),15000); return ()=>clearInterval(iv); },[]);
   useEffect(()=>{ document.documentElement.dataset.theme = theme; document.documentElement.style.fontSize=textSize+'px'; document.documentElement.dataset.mode = mode==='beginner' ? 'beginner' : mode; try{localStorage.setItem('arqora:theme',JSON.stringify(theme)); localStorage.setItem('arqora:mode',JSON.stringify(mode)); localStorage.setItem('arqora:textsize',JSON.stringify(textSize));}catch{} },[theme,mode,textSize]);
 
   const setInstitutions=(v:Institution[])=>{ setInstitutionsState(v); try{localStorage.setItem('arqora:institutions',JSON.stringify(v));}catch{} };
 
-  const persist=useCallback(async(p:ArqoraProject)=>{ setSaveState('saving'); try{ const next=await saveProjectLocal(p, projectsRef.current); setProjects(next); projectsRef.current=next; const h=getLastSaveHealth(); const anyOk=!h||h.lsOk||h.idbOk||h.opfsOk===true; setSaveState(anyOk?'saved':'error'); if(h&&!h.lsOk&&anyOk){ /* saved via IndexedDB/OPFS fallback */ } }catch{ setSaveState('error'); } },[]);
+  const persist=useCallback(async(p:ArqoraProject)=>{ setSaveState('saving'); try{ const next=await saveProjectLocal(p, projectsRef.current); setProjects(next); projectsRef.current=next; const h=getLastSaveHealth(); const anyOk=!h||h.lsOk||h.idbOk||h.opfsOk===true; setSaveState(anyOk?'saved':'error'); if(anyOk) setLastSavedAt(Date.now()); if(h&&!h.lsOk&&anyOk){ /* saved via IndexedDB/OPFS fallback */ } }catch{ setSaveState('error'); } },[]);
   const projectsRef=useRef<ArqoraProject[]>([]); useEffect(()=>{ projectsRef.current=projects; },[projects]);
 
   const mutate=useCallback((fn:(p:ArqoraProject)=>ArqoraProject,label='edit')=>{
@@ -156,7 +171,7 @@ export default function App(){
   const createDemo=async()=>{ const p=buildDemoProject(); ensureActivePage(p); const next=await saveProjectLocal(p,projects); setProjects(next); projectsRef.current=next; setProject(p); undoStack.current=[]; redoStack.current=[]; setView('draw'); notify('Demo house loaded — explore Draw, Orthographic Lab and Sheets. Delete it anytime from Projects.'); };
   const openProject=(id:string)=>{ const p=projects.find(x=>x.id===id); if(p){ setProject(ensureActivePage(JSON.parse(JSON.stringify(p)))); undoStack.current=[]; redoStack.current=[]; setView('draw'); notify(`Opened “${p.name}”.`);} };
   const removeProject=async(id:string)=>{ if(!confirm('Delete this project permanently from this device? Export a .arch backup first if unsure.')) return; const next=await deleteProject(id,projects); setProjects(next); projectsRef.current=next; if(project?.id===id) setProject(next[0]!?ensureActivePage(JSON.parse(JSON.stringify(next[0]!))):null); notify('Project deleted.'); };
-  const exportCurrent=async()=>{ if(!project) return; const b=await exportArch(project); downloadBlob(b,`${project.name.replace(/\s+/g,'-')}.arch`); try{localStorage.setItem('arqora:last-export',JSON.stringify(Date.now()));}catch{} notify('Exported .arch (ZIP container). Keep a copy — browser storage can be evicted.'); };
+  const exportCurrent=async()=>{ if(!project) return; const b=await exportArch(project); downloadBlob(b,`${project.name.replace(/\s+/g,'-')}.arch`); try{localStorage.setItem('arqora:last-export',JSON.stringify(Date.now()));}catch{} setBackupDue(false); notify('Exported .arch (ZIP container). Keep a copy — browser storage can be evicted.'); };
   const exportCurrentPng=async()=>{ if(!project) return; try{ const b=await exportProjectPng(project); downloadBlob(b,`${project.name.replace(/\s+/g,'-')}.png`); try{localStorage.setItem('arqora:last-export',JSON.stringify(Date.now()));}catch{} notify('PNG exported (2000px wide). For print, use PDF.'); }catch{ notify('PNG export failed in this browser.'); } setExportOpen(false); };
   const exportCurrentPdf=async()=>{ if(!project) return; setExportOpen(false); const pg=project.pages.find(x=>x.id===project.activePageId)||project.pages[0]!; try{ const blob=await buildSheetPdf(project,pg,institutions); downloadBlob(blob,`${project.name.replace(/\s+/g,'-')}-${pg.name.replace(/\s+/g,'-')}.pdf`); notify('PDF downloaded directly (300 DPI render, true page size). For fully-vector lines use Sheets → Print (browser).'); }catch(e:any){ notify('Direct PDF failed: '+(e?.message||'unknown')+' — opening Sheets print instead.'); goView('sheets'); setTimeout(()=>window.print(),700); } };
   const importFile=async(f:File)=>{ try{ const p=await importArch(f); ensureActivePage(p); const next=await saveProjectLocal(p,projects); setProjects(next); projectsRef.current=next; setProject(p); setView('draw'); notify(`Imported “${p.name}” ✓`); }catch(e:any){ notify(`Import failed: ${e.message||e}`); } };
@@ -179,11 +194,11 @@ export default function App(){
       case 'projects': return <Projects projects={projects} currentId={project?.id} open={openProject} remove={removeProject} create={()=>setShowNew(true)} importF={()=>fileRef.current?.click()} exportP={async(p:ArqoraProject)=>downloadBlob(await exportArch(p),`${p.name.replace(/\s+/g,'-')}.arch`)} notify={notify}
       exportPng={async(p:ArqoraProject)=>{ const b=await exportProjectPng(p); downloadBlob(b,`${p.name.replace(/\s+/g,'-')}.png`); }}
       exportPdfHtml={(p:ArqoraProject)=>downloadBlob(new Blob([buildPrintHtml(p)],{type:'text/html'}),`${p.name.replace(/\s+/g,'-')}-sheets.html`)}/>;
-      case 'trace': return project? <TraceStudio project={project} update={mutate} notify={notify}/>:null;
+      case 'trace': return project? <TraceStudio project={project} update={mutate} notify={notify} goDraw={()=>goView('draw')}/>:null;
       case 'learn': return <LearnStudio project={project} visited={visited} go={(v)=>goView(v as View)}/>;
-      case 'draw': return project? <VectorStudio project={project} update={mutate} updateLive={updateLive} pushUndo={pushUndo} commitLive={commitLive} mode={mode} notify={notify} onOpenTrace={()=>goView('trace')} onUndo={undo} onRedo={redo} onLoadSample={()=>createSample('jury')} onLoadSampleKind={(k:string)=>createSample(k as SampleKind)}/>:null;
+      case 'draw': return project? <VectorStudio project={project} update={mutate} updateLive={updateLive} pushUndo={pushUndo} commitLive={commitLive} mode={mode} notify={notify} onOpenTrace={()=>goView('trace')} onUndo={undo} onRedo={redo} onLoadSample={()=>createSample('jury')} onLoadSampleKind={(k:string)=>createSample(k as SampleKind)} perfLight={perf.light} onPlaceOnSheet={()=>goView('sheets')}/>:null;
       case 'ortho': return project? <OrthoStudio project={project} update={mutate} notify={notify} goSheets={()=>goView('sheets')}/>:null;
-      case 'sheets': return project? <SheetsStudio project={project} institutions={institutions} update={mutate} notify={notify} goCampus={()=>goView('campus')}/>:null;
+      case 'sheets': return project? <SheetsStudio project={project} institutions={institutions} update={mutate} notify={notify} goCampus={()=>goView('campus')} goDraw={()=>goView('draw')}/>:null;
       case 'campus': return project? <CampusStudio project={project} institutions={institutions} setInstitutions={setInstitutions} update={mutate} notify={notify}/>:null;
       case 'portfolio': return <PortfolioStudio projects={projects} current={project} open={openProject} go={(v)=>goView(v as View)} notify={notify}/>;
       case 'review': return project? <ReviewStudio project={project} update={mutate} notify={notify}/>:null;
@@ -211,7 +226,8 @@ export default function App(){
 
     <main id="main-content" className={`main ${fullBleed?'full':''}`} style={fullBleed?{padding:'12px 12px calc(84px + env(safe-area-inset-bottom))'}:undefined}>
       <div className="row wrap no-print app-header" style={{marginBottom:12}}>
-        <strong style={{fontSize:'1.05rem',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',maxWidth:340}}>{project? `${project.name} › `:''}{tt('nav.'+view)}</strong>{project && <span className="chip mono" title="Autosave status on this device">{saveState==='saved'?'Saved ✓':saveState==='saving'?'Saving…':'Save error'}</span>}
+        <strong style={{fontSize:'1.05rem',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',maxWidth:340}}>{project? `${project.name} › `:''}{tt('nav.'+view)}</strong>{project && <span className="chip mono" title="Autosave status on this device — ARQORA stores everything locally (IndexedDB/OPFS), no account, no cloud">{saveState==='saved'?(lastSavedAt?`Saved locally • ${relSaved(lastSavedAt,nowTick)}`:'Saved locally ✓'):saveState==='saving'?'Saving…':'Save error — storage full?'}</span>}
+        {project && backupDue && projects.length>0 && <button className="btn small secondary" onClick={exportCurrent} title="Download a .arch backup of this project — the safest copy, kept outside the browser">⬇ Backup .arch</button>}
         <span className="chip">{friendlyTitleForMode(mode)} mode</span>
         {project && <span className="chip mono mobile-scale-badge" title="Drawing scale">{project.scale}</span>}
         <span className={`chip ${online?'':'err'}`} title={online?'You are online — ARQORA still works fully offline':'Offline — everything still works, saved on this device'}>{online?'● Online':'● Offline ready'}</span>
@@ -247,19 +263,36 @@ export default function App(){
         <div className="row wrap"><button className="btn small" disabled={!project} onClick={exportCurrent}>Export .arch backup now</button><button className="btn small secondary" disabled={!project} onClick={()=>project&&persist(project).then(()=>notify('Retry save done — check the Saved chip.'))}>Retry save</button></div>
       </div>}
       <StudioErrorBoundary resetKey={view+ (project?.id||'')} diagnostics={{view, projectName: project?.name, shapes: project?.shapes.length}}><React.Suspense fallback={<div className="card"><div className="skeleton" aria-label="Loading…"/><p className="muted" style={{marginTop:10}}>Opening… this loads only what you tapped, so the phone stays fast.</p></div>}>{renderView()}</React.Suspense></StudioErrorBoundary>
-      <footer className="muted small no-print" style={{marginTop:28,textAlign:'center'}}>ARQORA 3.7.0 · © 2026 Srinath Vatchavari Venkateshan — All rights reserved · Created & developed by Srinath Vatchavari Venkateshan · Offline-first PWA · Projects stored locally — export .arch backups regularly.</footer>
+      <footer className="muted small no-print" style={{marginTop:28,textAlign:'center'}}>ARQORA 3.8.0 · © 2026 Srinath Vatchavari Venkateshan — All rights reserved · Created & developed by Srinath Vatchavari Venkateshan · Offline-first PWA · Projects stored locally — export .arch backups regularly.</footer>
     </main>
 
     <nav className="bottom-nav no-print" aria-label="Mobile navigation">
       {MOBILE.map(id=>{ const n=NAV.find(x=>x.id===id)!; return <button key={id} className={view===id?'active':''} onClick={()=>goView(id)} aria-current={view===id?'page':undefined}><span aria-hidden style={{fontSize:'1.15rem'}}>{n.icon}</span>{MOBILE_LABELS[id]!||tt('nav.'+n.id)}</button>; })}
-      <button onClick={()=>setPaletteOpen(true)} aria-label="More commands"><span style={{fontSize:'1.15rem'}}>⋯</span>More</button>
+      <button onClick={()=>setMoreDrawer(true)} aria-label="More tools" aria-haspopup="dialog"><span style={{fontSize:'1.15rem'}}>⋯</span>More</button>
     </nav>
+    {moreDrawer && <div className="more-drawer-backdrop no-print" onClick={()=>setMoreDrawer(false)}><div className="more-drawer" role="dialog" aria-modal="true" aria-label="More tools" onClick={e=>e.stopPropagation()}>
+      <div className="row"><strong>More tools</strong><span className="spacer"/><button className="icon-btn small" aria-label="Close more tools" onClick={()=>setMoreDrawer(false)}>✕</button></div>
+      <p className="muted small">Home, Trace, Draw and Sheets stay in the bottom bar — every other studio lives here.</p>
+      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,marginTop:10}}>
+        {NAV.map(n=> mode==='beginner' && ['ortho','utilities','review'].includes(n.id)? null :
+          <button key={n.id} className={`nav-btn ${view===n.id?'active':''}`} aria-current={view===n.id?'page':undefined} onClick={()=>{ goView(n.id); setMoreDrawer(false); }}><span aria-hidden>{n.icon}</span> {n.label}</button>)}
+      </div>
+      <div className="row wrap" style={{marginTop:12}}>
+        <button className="btn small secondary" onClick={()=>{ setMoreDrawer(false); setPaletteOpen(true); }}>🔍 Command palette</button>
+        {project && <button className="btn small secondary" onClick={()=>{ exportCurrent(); }}>⬇ Backup .arch</button>}
+      </div>
+    </div></div>}
 
     <input ref={fileRef} type="file" accept=".arch,.zip" hidden onChange={e=>{const f=e.target.files?.[0]; if(f) importFile(f); e.target.value='';}}/>
 
     {showNew && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="New project"><div className="modal">
-      <h2 style={{marginTop:0}}>{tt('app.newProjectTitle')}</h2><p className="muted">Give it a name — you can rename the drawing title later in Sheets/Campus.</p>
-      <label>{tt('app.projectName')}</label><input autoFocus value={newName} onChange={e=>setNewName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter') createProject(newName);}} placeholder="e.g. Studio Residence — Term 3"/>
+      <h2 style={{marginTop:0}}>{tt('app.newProjectTitle')}</h2><p className="muted">No setup needed — you land straight on an A3 canvas at 1:100, ready to trace or draw. Everything autosaves on this device.</p>
+      <button className="btn btn-primary-cta" style={{width:'100%',minHeight:58,fontSize:'1.02rem'}} onClick={()=>createProject(newName||'Untitled sketch')}>✏️ New Sketch — A3 · 1:100</button>
+      <details style={{marginTop:14}}>
+        <summary style={{cursor:'pointer',fontWeight:700}}>Advanced setup</summary>
+        <p className="muted small">Defaults are A3 landscape at 1:100 with a 10 mm margin — change scale or paper anytime in Sheets or Draw → More, no restart needed. Name this project:</p>
+        <label>{tt('app.projectName')}</label><input autoFocus value={newName} onChange={e=>setNewName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter') createProject(newName);}} placeholder="e.g. Studio Residence — Term 3"/>
+      </details>
       <div className="row" style={{marginTop:16,justifyContent:'flex-end'}}><button className="btn secondary" onClick={()=>setShowNew(false)}>{tt('common.cancel')}</button><button className="btn" onClick={()=>createProject(newName)}>{tt('common.createOpenDraw')}</button></div>
     </div></div>}
 
