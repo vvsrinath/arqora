@@ -19,7 +19,7 @@ export function hitTest(s: Shape, p: Vec, tol=8): boolean {
   if(s.kind==='circle'){ const c=pts[0]!, r=pts[1]!?pts[1]!.x:0; return Math.abs(dist(p,c)-r)<tol || dist(p,c)<r; }
   if(s.kind==='rect'){ const b=bbox(pts); return p.x>=b.x1-tol&&p.x<=b.x2+tol&&p.y>=b.y1-tol&&p.y<=b.y2+tol; }
   if(s.kind==='ellipse'){ const b=bbox(pts); const rx=(b.x2-b.x1)/2, ry=(b.y2-b.y1)/2; if(!rx||!ry) return false; const cx=(b.x1+b.x2)/2, cy=(b.y1+b.y2)/2; const v=((p.x-cx)*(p.x-cx))/(rx*rx)+((p.y-cy)*(p.y-cy))/(ry*ry); return v<=1.15; }
-  if(s.kind==='text'){ const b=bbox(pts); return p.x>=b.x1-2&&p.x<=b.x2+80&&Math.abs(p.y-b.y1)<10; }
+  if(s.kind==='text'){ const b=bbox(pts); const estW=Math.max(80,(s.text?.length||1)*(s.fontSizeMm||3.5)*0.62); const lh=(s.lineHeightMm||(s.fontSizeMm||3.5)*1.35)*((s.text||'').split('\n').length||1); return p.x>=b.x1-4&&p.x<=b.x1+estW+8&&p.y>=b.y1-lh&&p.y<=b.y1+10; }
   for(let i=0;i<pts.length-1;i++) if(pointSegDist(p,pts[i]!,pts[i+1]!)<tol) return true;
   if(pts.length===1) return dist(p,pts[0]!)<tol;
   if(s.kind==='polygon'||s.kind==='hatch'){ // inside test

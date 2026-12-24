@@ -47,12 +47,16 @@ export default function TraceStudio({project, update, notify}:Props){
   const [sheet,setSheet]=useState('A3'); const [calA,setCalA]=useState<Vec|null>(null); const [calB,setCalB]=useState<Vec|null>(null); const [calMm,setCalMm]=useState(1000);
   const [overlay,setOverlay]=useState(0.6); const [quality,setQuality]=useState<PhotoQuality|null>(null); const [compare,setCompare]=useState<'overlay'|'split'|'original'|'vector'>('overlay');
   const [generatedIds,setGeneratedIds]=useState<string[]>([]);
-  const [stitchAxis,setStitchAxis]=useState<'h'|'v'>('h'); const [cornerLoupe,setCornerLoupe]=useState<{cx:number;cy:number;fx:number;fy:number}|null>(null); const stitchRef=useRef<HTMLInputElement>(null);
+  const [stitchAxis,setStitchAxis]=useState<'h'|'v'>('h'); const [cornersTouched,setCornersTouched]=useState(false); const [scanMode,setScanMode]=useState<'bw'|'gray'|'photo'>('bw'); const [scanUrl,setScanUrl]=useState<string|null>(null); const [cornerLoupe,setCornerLoupe]=useState<{cx:number;cy:number;fx:number;fy:number}|null>(null); const stitchRef=useRef<HTMLInputElement>(null);
   const [pdfPages,setPdfPages]=useState(0); const [pdfPage,setPdfPage]=useState(1); const pdfBufRef=useRef<ArrayBuffer|null>(null); const activeWorkerRef=useRef<Worker|null>(null); const cancelledRef=useRef(false);
   const canvasRef=useRef<HTMLCanvasElement>(null); const wrapRef=useRef<HTMLDivElement>(null); const fileRef=useRef<HTMLInputElement>(null); const camRef=useRef<HTMLInputElement>(null);
 
   const SHEETS:Record<string,[number,number]>={A4:[210,297],A3:[297,420],A2:[420,594],A1:[594,841],A0:[841,1189]};
 
+  const applyAutoCorners=(im:HTMLImageElement)=>{
+    try{ const found=autoPaperCorners(im); if(found){ setCorners(found); setCornersTouched(true); return true; } }catch{}
+    return false;
+  };
   const loadFile=async(f:File)=>{
     if(f.name.toLowerCase().endsWith('.pdf')){
       try{
@@ -76,7 +80,7 @@ export default function TraceStudio({project, update, notify}:Props){
         return;
       }catch(e:any){ notify(`Could not open that PDF (${e?.message||'unsupported/encrypted'}). Try a photo or PNG export.`); return; }
     }
-    try{ const perf=getPerfSettings(); const small=await downscaleImageFile(f, perf.maxImageDim); const im=await loadImg(small); setImg(im); setImgName(f.name); setQuality(analyzeImage(im)); setCorners([{x:20,y:20},{x:im.width-20,y:20},{x:im.width-20,y:im.height-20},{x:20,y:im.height-20}]); setBinary(null); setCleanedUrl(null); setGeneratedIds([]); notify(`Loaded “${f.name}” — made smaller (${im.width}×${im.height}px) so it runs smoothly${perf.light?' on this phone':''}. Drag the 4 corners to your sheet edges.`); }catch{ notify('Could not load that image. Try JPG/PNG/WebP.'); }
+    try{ const perf=getPerfSettings(); const small=await downscaleImageFile(f, perf.maxImageDim); const im=await loadImg(small); setImg(im); setImgName(f.name); setQuality(analyzeImage(im)); setCorners([{x:20,y:20},{x:im.width-20,y:20},{x:im.width-20,y:im.height-20},{x:20,y:im.height-20}]); setCornersTouched(false); setScanUrl(null); const autoOk=applyAutoCorners(im); setBinary(null); setCleanedUrl(null); setGeneratedIds([]); notify(autoOk? `Loaded “${f.name}” — paper corners found automatically (drag to fine-tune).` : `Loaded “${f.name}” — made smaller (${im.width}×${im.height}px) so it runs smoothly${perf.light?' on this phone':''}. Drag the 4 corners to your sheet edges.`); }catch{ notify('Could not load that image. Try JPG/PNG/WebP.'); }
   };
 
   const warpCanvas=(): {canvas:HTMLCanvasElement; w:number; h:number} | null =>{
@@ -187,6 +191,13 @@ export default function TraceStudio({project, update, notify}:Props){
         bin=(await denoiseWasm(bin,w,h,5)) || denoise(bin,w,h,5);
       }
       setBinary({data:new Uint8ClampedArray(bin),w,h});
+      // Scan modes (CamScanner-style): grayscale document or colour photo from the same warp+enhance pass
+      try{
+        const srcCanvas=warped.canvas; const sctx=srcCanvas.getContext('2d')!;
+        if(scanMode==='photo'){ setScanUrl(srcCanvas.toDataURL('image/png')); }
+        else if(scanMode==='gray'){ const enhanced=enhanceGray(gray,w,h,1.2,0); const oc=document.createElement('canvas'); oc.width=w; oc.height=h; const octx=oc.getContext('2d')!; const idata=octx.createImageData(w,h); for(let i2=0;i2<w*h;i2++){ const v=enhanced[i2]!; idata.data[i2*4]=v; idata.data[i2*4+1]=v; idata.data[i2*4+2]=v; idata.data[i2*4+3]=255; } octx.putImageData(idata,0,0); setScanUrl(oc.toDataURL('image/png')); }
+        else setScanUrl(null);
+      }catch{}
       const out=document.createElement('canvas'); out.width=w; out.height=h; const octx=out.getContext('2d')!; const idata=octx.createImageData(w,h);
       for(let i=0;i<w*h;i++){ const v=bin[i]!; idata.data[i*4]=v; idata.data[i*4+1]=v; idata.data[i*4+2]=v; idata.data[i*4+3]=255; }
       octx.putImageData(idata,0,0); setCleanedUrl(out.toDataURL('image/png'));
@@ -241,7 +252,7 @@ export default function TraceStudio({project, update, notify}:Props){
   const deleteTrace=()=>{ update(p=>({...p,shapes:p.shapes.filter(s=>!generatedIds.includes(s.id))})); setGeneratedIds([]); notify('Trace shapes removed.'); };
 
   const onCornerDown=(idx:number)=>(e:React.PointerEvent)=>{ e.preventDefault(); setDragIdx(idx); (e.target as Element).setPointerCapture?.(e.pointerId); };
-  const onWrapMove=(e:React.PointerEvent)=>{ if(dragIdx===null||!img||!wrapRef.current) return; const r=wrapRef.current.getBoundingClientRect(); const scaleX=img.width/r.width, scaleY=img.height/r.height; const x=(e.clientX-r.left)*scaleX, y=(e.clientY-r.top)*scaleY; setCorners(cs=> cs? cs.map((c,i)=> i===dragIdx? {x:Math.max(0,Math.min(img.width,x)),y:Math.max(0,Math.min(img.height,y))}:c):cs); if(e.pointerType==='touch') setCornerLoupe({cx:e.clientX,cy:e.clientY,fx:Math.max(0,Math.min(1,x/img.width)),fy:Math.max(0,Math.min(1,y/img.height))}); };
+  const onWrapMove=(e:React.PointerEvent)=>{ if(dragIdx===null||!img||!wrapRef.current) return; const r=wrapRef.current.getBoundingClientRect(); const scaleX=img.width/r.width, scaleY=img.height/r.height; const x=(e.clientX-r.left)*scaleX, y=(e.clientY-r.top)*scaleY; setCornersTouched(true); setCorners(cs=> cs? cs.map((c,i)=> i===dragIdx? {x:Math.max(0,Math.min(img.width,x)),y:Math.max(0,Math.min(img.height,y))}:c):cs); if(e.pointerType==='touch') setCornerLoupe({cx:e.clientX,cy:e.clientY,fx:Math.max(0,Math.min(1,x/img.width)),fy:Math.max(0,Math.min(1,y/img.height))}); };
   const onWrapUp=()=>{ setDragIdx(null); setCornerLoupe(null); };
 
   const calDistPx = calA&&calB? dist(calA,calB):0;
@@ -252,6 +263,7 @@ export default function TraceStudio({project, update, notify}:Props){
       <div className="card" style={{marginBottom:14}}>
         <h2 style={{marginTop:0}}>{tr('trace.title')}</h2>
         <p className="muted">Original photo is never overwritten. Step 1: import. Step 2: drag corners to sheet edges (auto-guess: full photo). Step 3: clean. Step 4: vectorise. Step 5: calibrate scale. Step 6: compare &amp; export from Draw.</p>
+        {(()=>{ const stage = !img?0 : !cornersTouched?1 : !binary?2 : !generatedIds.length?3 : !project.calibration?4:5; const names=['Photograph','Correct','Clean','Trace','Calibrate','Verify']; return <div className="row wrap" style={{marginTop:6}} aria-label="Trace progress">{names.map((n,i)=><span key={n} className={`chip ${i===stage?'ok':i<stage?'':'warn'}`} style={i===stage?{background:'#1C1B17',color:'#fff'}:undefined}>{i+1} {n}</span>)}</div>; })()}
         <div className="row wrap">
           <input ref={fileRef} type="file" accept="image/*,.pdf,application/pdf" hidden onChange={e=>{const f=e.target.files?.[0]; if(f) loadFile(f); e.target.value='';}}/>
           <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={e=>{const f=e.target.files?.[0]; if(f) loadFile(f); e.target.value='';}}/>
@@ -296,7 +308,7 @@ export default function TraceStudio({project, update, notify}:Props){
             <img src={img.src} alt="" style={{position:'absolute',width:'300%',height:'300%',maxWidth:'none',left:`${-(cornerLoupe.fx*300-50)}%`,top:`${-(cornerLoupe.fy*300-50)}%`}}/>
             <span style={{position:'absolute',left:'50%',top:'50%',width:2,height:2,background:'#D94E1F',transform:'translate(-50%,-50%)'}}/>
           </div>}
-          <p className="muted small">Drag numbered corners onto the sheet corners. Content inside is warped to a flat {sheet} rectangle — nothing is cropped silently; the warp uses exactly your 4 corners.</p>
+          <p className="muted small">{cornersTouched? 'Corners placed — next: Clean (Step 3). Drag any corner to fine-tune.' : 'Drag the 4 numbered corners onto your sheet corners — or tap Auto-find paper corners. Nothing is cropped silently.'} Content inside is warped to a flat {sheet} rectangle.</p>
           <div className="row wrap"><button className="btn small secondary" onClick={()=> corners&&setCorners([{x:20,y:20},{x:img!.width-20,y:20},{x:img!.width-20,y:img!.height-20},{x:20,y:img!.height-20}])} disabled={!img}>Reset to full photo</button><button className="btn small secondary" disabled={!img} onClick={()=>rotateImage(-1)}>↺ Rotate -90°</button>
           <button className="btn small secondary" disabled={!img} onClick={()=>rotateImage(1)}>↻ Rotate +90°</button>
           <button className="btn small secondary" disabled={!img} onClick={()=>{ if(!img) return; const c=autoPaperCorners(img); if(c){ setCorners(c); notify('Paper corners found automatically — drag to fine-tune if needed.'); } else notify('Could not find 4 clear corners (busy background?). Drag the corners by hand — nothing was cropped automatically.'); }}>✨ Auto-find paper corners</button></div>
@@ -306,10 +318,12 @@ export default function TraceStudio({project, update, notify}:Props){
           <div className="card">
             <h3>{tr('trace.s3')}</h3>
             <div className="row wrap">
-              <label style={{flex:1}}>Method<select value={method} onChange={e=>setMethod(e.target.value as any)}><option value="sauvola">Sauvola (best for faint pencil)</option><option value="bradley">Bradley (fast, uneven light)</option><option value="manual">Manual threshold</option></select></label>
+              <label style={{flex:1}}>Scan mode<select value={scanMode} onChange={e=>setScanMode(e.target.value as any)} aria-label="Scan mode"><option value="bw">Document (B/W + trace)</option><option value="gray">Document (grayscale scan)</option><option value="photo">Photo (colour scan)</option></select></label>
+            <label style={{flex:1}}>Method<select value={method} onChange={e=>setMethod(e.target.value as any)}><option value="sauvola">Sauvola (best for faint pencil)</option><option value="bradley">Bradley (fast, uneven light)</option><option value="manual">Manual threshold</option></select></label>
               {method==='manual' && <label style={{flex:1}}>Threshold {threshold}<input type="range" min={80} max={240} value={threshold} onChange={e=>setThreshold(+e.target.value)}/></label>}
             </div>
             <button className="btn" onClick={runClean} disabled={!img||!!busy}>Clean image</button>
+            {scanUrl && <button className="btn small secondary" style={{marginLeft:8}} onClick={()=>{ const pg=project.pages.find(x=>x.id===project.activePageId)||project.pages[0]; if(!pg) return notify('Create a sheet first in Sheets.'); update(pr=>({...pr,images:[...pr.images,{id:uid(),name:(scanMode==='photo'?'Colour scan':'Grayscale scan'),dataUrl:scanUrl,xMm:pg.marginMm,yMm:pg.marginMm,wMm:pg.widthMm-pg.marginMm*2,hMm:(pg.widthMm-pg.marginMm*2)*0.72,pageId:pg.id,opacity:1}]})); notify('Scan placed on sheet “'+pg.name+'” — open Sheets to crop/knockout/frame it.'); }}>Send scan to Sheet</button>}
             <span className="muted small"> Illumination is normalised locally; construction lines preserved where Sauvola keeps them.</span>
             {busy>0 && <div style={{marginTop:10}}><div className="prog"><div style={{width:`${busy}%`}}/></div><button className="btn small danger" style={{marginTop:8}} onClick={()=>{ cancelledRef.current=true; activeWorkerRef.current?.terminate(); notify('Cancelling…'); }}>Cancel operation</button></div>}
             {cleanedUrl && <div style={{marginTop:12}}><label>Cleaned preview (before / after is the photo at left after warp)</label><img src={cleanedUrl} alt="Cleaned black and white preview" style={{width:'100%',borderRadius:8,border:'1px solid var(--border)'}}/></div>}
@@ -357,7 +371,7 @@ export default function TraceStudio({project, update, notify}:Props){
               const newShapes:any[] = [];
               for(const r of rooms){
                 newShapes.push(makeShape({kind:'dimension',layerId:'dimensions',name:'Wall '+r.name,points:[r.edge[0]!,r.edge[1]!],text:r.longestM.toFixed(2)+' m',stroke:'#b45309'}));
-                newShapes.push(makeShape({kind:'text',layerId:'text',name:r.name+' area',points:[r.centroid,{x:r.centroid.x+300,y:r.centroid.y}],text:r.areaM2.toFixed(1)+' m²',fontSizeMm:60,stroke:'#111827'}));
+                newShapes.push(makeShape({kind:'text',layerId:'text',name:r.name+' area',points:[r.centroid,{x:r.centroid.x+300,y:r.centroid.y}],text:r.areaM2.toFixed(1)+' m²',fontSizeMm:4,stroke:'#111827'}));
               }
               update(pr=>({...pr,shapes:[...pr.shapes,...newShapes]}));
               notify(`Auto-dimensioned ${rooms.length} room(s) ×${factor.toFixed(2)}: `+rooms.map(r=>`${r.name} ${r.longestM.toFixed(1)}m / ${r.areaM2.toFixed(1)}m²`).join(', '));

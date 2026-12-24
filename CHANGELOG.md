@@ -232,3 +232,12 @@
 - PDF import renders at up to ~300 DPI in Full mode (Light mode caps for 2 GB phones).
 - Playwright E2E (e2e/core.spec.ts, `npm run e2e`): Create Project → Draw Line → Export .arch download; Trace demo sketch → Clean → vectors; Offline reload via service worker — 3/3 passing in headless Chromium.
 - Tests: 89 unit/render/parity + 3 E2E.
+
+## 3.3.1 — Bug-fix & ergonomics sweep (CamScanner-style Trace, touch precision)
+- Trace: paper corners auto-detected on load (Harris, drag to fine-tune); scan modes (B/W document, grayscale, colour photo) generating send-to-Sheet scans; 5-stage progress stepper (Photograph→Correct→Clean→Trace→Calibrate→Verify); stitching photo guidance.
+- Touch: 2-finger rule — entering pinch cancels any in-progress draft (no accidental dots); freehand/pencil commits require ≥40ms + real movement; magnifier loupe now also follows endpoint drafting; snap-lock haptic (vibrate 10ms) on lock change.
+- Text hit-testing sized from actual text length/line count (long labels selectable); traced auto-dimension text sized to sheet-mm (was oversized).
+- Double-click fit only on empty canvas (no zoom jumps when double-clicking shapes).
+- Preflight in plain English with 1-click fixes: Add my name (Campus), Add north arrow, Thicken thin lines.
+- Live QA sweep: zero new console errors across Draw (More/Properties), Ortho construction steps, Sheets audit insert, Utilities audit toggles, Jury presentation.
+- Tests: 90 pass.
