@@ -2,6 +2,9 @@
 - [x] Project create/save/reopen/export/import .arch, autosave recovery (IndexedDB)
 - [x] Vector draw/edit/select/snap/layers/undo/redo/SVG import-export
 - [x] Block Library (door/double-door/window/stair U+L/WC/basin/tree/person stamps, grouped, proper layers), Wall tool (double-line polygon, 100–300mm), Angle dimension (3-click)
+- [x] Wall openings: door/window block tapped on a wall punches + aligns to it
+- [x] Direct PDF generation (300 DPI render, true page size, no print dialog) + browser Print kept for vectors
+- [x] Autosave safety net: previous-version backup in IndexedDB, recovered-autosave banner, storage-full warnings, pagehide flush
 - [x] Trace: import, perspective, clean, centreline + filled, calibrate, compare
 - [x] Orthographic: first/third angle, aligned views, conflicts, ambiguity, extrude, iso fallback
 - [x] Sheets: A0-A4, title block, grayscale, preflight, print PDF, tiling

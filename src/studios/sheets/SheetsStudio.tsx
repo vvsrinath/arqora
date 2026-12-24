@@ -7,6 +7,7 @@ import { STANDARDS, getAllStandards } from '../../standards/profiles';
 import { useT } from '../../core/i18n';
 import ProjectionSymbol from '../../components/ProjectionSymbol';
 import { getPerfSettings, loadImg, drawDownscaled } from '../../core/perf';
+import { buildSheetPdf, downloadBlob } from '../../core/storage/arch';
 import { loadAuditSummary, auditHash } from '../../core/rulesets';
 
 interface Props { project: ArqoraProject; institutions: Institution[]; update:(fn:(p:ArqoraProject)=>ArqoraProject)=>void; notify:(m:string)=>void; goCampus?:()=>void; }
@@ -91,7 +92,7 @@ export default function SheetsStudio({project, institutions, update, notify, goC
   const [dragPrev,setDragPrev]=useState<{id:string;xMm:number;yMm:number;wMm?:number;hMm?:number;rotDeg?:number}|null>(null);
   const [guides,setGuides]=useState<{v?:number;h?:number}|null>(null);
   const dragRef=useRef<{id:string;mode?:string;handle?:string;startX:number;startY:number;origX:number;origY:number;origW:number;origH:number;origRot:number;startAng:number;cx:number;cy:number}|null>(null);
-  const [ackWarn,setAckWarn]=useState(false);
+  const [ackWarn,setAckWarn]=useState(false); const [pdfBusy,setPdfBusy]=useState(false);
   const issues=useMemo(()=>preflight(project),[project]);
   const errors=issues.filter(i=>i.level==='error'), warnings=issues.filter(i=>i.level==='warning');
   const status= errors.length? 'Errors — fix before labelling verified' : warnings.length? 'Warnings — export allowed after acknowledgement' : 'Ready';
@@ -213,6 +214,7 @@ export default function SheetsStudio({project, institutions, update, notify, goC
     const b=new Blob([html],{type:'text/html'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='arqora-print-test-strip.html'; a.click(); notify('Print test strip downloaded — open it and print at 100% to verify your plotter/printer scale.');
   };
   const printPdf=()=>{ if(errors.length) return notify('Errors must be fixed before print export.'); if(warnings.length&&!ackWarn) return notify('Acknowledge warnings below first, then print.'); window.print(); notify('Print dialog: choose “Save as PDF”, actual size (100%) to preserve scale. Vectors are preserved by the browser print engine.'); };
+  const directPdf=async()=>{ if(errors.length) return notify('Errors must be fixed before PDF export.'); if(warnings.length&&!ackWarn) return notify('Acknowledge warnings below first, then export.'); setPdfBusy(true); try{ const blob=await buildSheetPdf(project,page,institutions,scaleMode); downloadBlob(blob,`${project.name.replace(/\s+/g,'-')}-${page.name.replace(/\s+/g,'-')}.pdf`); notify(`PDF downloaded directly — ${page.size} at true size (${page.widthMm}×${page.heightMm} mm), rendered at 300 DPI. Need fully-vector lines? Use Print (browser) beside it.`); }catch(e:any){ notify('Direct PDF failed: '+(e?.message||'unknown')+' — use Print (browser) instead.'); } finally{ setPdfBusy(false); } };
 
   const tileCols = page.widthMm>page.heightMm?3:2, tileRows=page.widthMm>page.heightMm?2:3;
 
@@ -331,7 +333,9 @@ export default function SheetsStudio({project, institutions, update, notify, goC
           {!project.shapes.some(x => x.name.toLowerCase().includes('north')) && <button className="btn small secondary" style={{ marginTop: 6, width: '100%' }} onClick={() => { const arr = [{ id: uid(), kind: 'polyline' as const, layerId: 'annotations', name: 'North arrow', points: [{ x: 200, y: 600 }, { x: 260, y: 520 }, { x: 200, y: 560 }, { x: 140, y: 520 }, { x: 200, y: 600 }], stroke: '#111827', strokeWidthMm: 0.5, fill: 'none', fillOpacity: 1, opacity: 1, dash: '' }]; update(pr => ({ ...pr, shapes: [...pr.shapes, ...arr] })); notify('North arrow added — move/rotate it in Draw.'); }}>🧭 Fix: Add north arrow</button>}
           {project.shapes.some(x => x.strokeWidthMm < 0.13) && <button className="btn small secondary" style={{ marginTop: 6, width: '100%' }} onClick={() => { update(pr => ({ ...pr, shapes: pr.shapes.map(x => x.strokeWidthMm < 0.13 ? { ...x, strokeWidthMm: 0.18 } : x) })); notify('Thin lines thickened to 0.18 mm. Undo in Draw/Home if needed.'); }}>✏️ Fix: Thicken thin lines to 0.18 mm</button>}
           {warnings.length > 0 && <label style={{ display: 'flex', gap: 8, marginTop: 8 }}><input type="checkbox" style={{ width: 'auto' }} checked={ackWarn} onChange={e => setAckWarn(e.target.checked)} /> I acknowledge the warnings above.</label>}
-          <button className="btn btn-primary-cta" style={{ marginTop: 10, width: '100%' }} onClick={printPdf} disabled={!!errors.length}>{tr('sheets.exportPdf')}</button>
+          <button className="btn btn-primary-cta" style={{ marginTop: 10, width: '100%' }} onClick={directPdf} disabled={!!errors.length||pdfBusy}>{pdfBusy?'Making PDF…':'⬇ Export PDF (direct, no print dialog)'}</button>
+          <button className="btn small secondary" style={{ marginTop: 6, width: '100%' }} onClick={printPdf} disabled={!!errors.length}>Print via browser (fully vector lines)</button>
+          <p className="muted small" style={{marginTop:6}}>Direct PDF = 300 DPI render at true page size (fast, works on phones). Browser Print keeps lines as vectors for plotters — choose “Save as PDF”, 100%.</p>
           <div className="row wrap" style={{ marginTop: 8 }}>
             <button className="btn small secondary" onClick={exportSheetSvg}>SVG</button>
             <button className="btn small secondary" onClick={async () => { try { const svg = shapesToSvg(sheetShapes(project, page.id), page.widthMm, page.heightMm, page.name); const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })); const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; }); const cw = 2000, ch = Math.round(2000 * page.heightMm / page.widthMm); const cnv = document.createElement('canvas'); cnv.width = cw; cnv.height = ch; const cx2 = cnv.getContext('2d')!; cx2.fillStyle = '#fff'; cx2.fillRect(0, 0, cw, ch); cx2.drawImage(img, 0, 0, cw, ch); URL.revokeObjectURL(url); const b = await new Promise<Blob | null>(res => cnv.toBlob(res, 'image/png')); if (!b) throw new Error('encode'); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${page.name.replace(/\s+/g, '-')}.png`; a.click(); notify('Sheet PNG exported (2000px). For print use PDF at 100%.'); } catch { notify('PNG export failed in this browser — use the sheets pack (.zip) instead.'); } }}>PNG</button>

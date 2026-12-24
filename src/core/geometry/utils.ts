@@ -280,3 +280,41 @@ export function angleDegAt(v: Vec, p1: Vec, p2: Vec): number {
   if (d > 180) d = 360 - d;
   return d;
 }
+
+/** Centreline of a 4-point wall polygon (corners ordered a+n, b+n, b−n, a−n as built by wallPolygonPoints). */
+export function wallCenterline(pts: Vec[]): { a: Vec; b: Vec; thickness: number; length: number } | null {
+  if (pts.length !== 4) return null;
+  const [p0, p1, p2, p3] = pts as [Vec, Vec, Vec, Vec];
+  const a = { x: (p0.x + p3.x) / 2, y: (p0.y + p3.y) / 2 };
+  const b = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+  const thickness = (dist(p0, p3) + dist(p1, p2)) / 2;
+  const length = dist(a, b);
+  if (!(length > 0) || !(thickness > 0)) return null;
+  return { a, b, thickness, length };
+}
+
+export interface WallOpening {
+  pieces: Vec[][]; gapStart: Vec; gapEnd: Vec; angleDeg: number; thickness: number; perpDist: number; alongMm: number;
+}
+/** Punch an opening of openingMm centred on the wall centreline at the click projection.
+ *  Returns the remaining wall piece polygons (pieces <25 mm long are dropped), or null if not a wall quad. */
+export function wallOpeningAt(wallPts: Vec[], click: Vec, openingMm: number): WallOpening | null {
+  const c = wallCenterline(wallPts);
+  if (!c) return null;
+  const dx = (c.b.x - c.a.x) / c.length, dy = (c.b.y - c.a.y) / c.length;
+  const along = Math.max(0, Math.min(c.length, (click.x - c.a.x) * dx + (click.y - c.a.y) * dy));
+  const foot = { x: c.a.x + dx * along, y: c.a.y + dy * along };
+  const perpDist = dist(click, foot);
+  const half = openingMm / 2;
+  const g0 = Math.max(0, along - half), g1 = Math.min(c.length, along + half);
+  const at = (t: number): Vec => ({ x: c.a.x + dx * t, y: c.a.y + dy * t });
+  const pieces: Vec[][] = [];
+  if (g0 >= 25) pieces.push(wallPolygonPoints(c.a, at(g0), c.thickness));
+  if (c.length - g1 >= 25) pieces.push(wallPolygonPoints(at(g1), c.b, c.thickness));
+  return {
+    pieces,
+    gapStart: at(g0), gapEnd: at(g1),
+    angleDeg: Math.atan2(dy, dx) * 180 / Math.PI,
+    thickness: c.thickness, perpDist, alongMm: along,
+  };
+}

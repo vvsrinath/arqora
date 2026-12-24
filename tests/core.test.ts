@@ -570,3 +570,61 @@ describe('block library + wall + angular (3.6)',()=>{
     expect(svg).toContain('<polygon');
   });
 });
+
+import { wallOpeningAt, wallCenterline } from '../src/core/geometry/utils';
+import { titleBlockLines, sheetViewBoxFor, buildSheetPdf, lsSave, loadBackupProjects, findRecoveredProjects } from '../src/core/storage/arch';
+describe('wall punch openings + direct pdf + autosave safety (3.7)',()=>{
+  it('centreline recovered from wall quad',()=>{
+    const c=wallCenterline(wallPolygonPoints({x:0,y:0},{x:3000,y:0},200))!;
+    expect(c.a).toEqual({x:0,y:0}); expect(c.b).toEqual({x:3000,y:0}); expect(c.thickness).toBeCloseTo(200); expect(c.length).toBeCloseTo(3000);
+    expect(wallCenterline([{x:0,y:0},{x:1,y:1}])).toBeNull();
+  });
+  it('door opening 900 splits 3000 wall into two pieces with correct gap',()=>{
+    const wall=wallPolygonPoints({x:0,y:0},{x:3000,y:0},200);
+    const op=wallOpeningAt(wall,{x:1500,y:0},900)!;
+    expect(op.pieces.length).toBe(2);
+    expect(op.gapStart).toEqual({x:1050,y:0}); expect(op.gapEnd).toEqual({x:1950,y:0});
+    expect(op.angleDeg).toBeCloseTo(0); expect(op.perpDist).toBeCloseTo(0);
+    const xs0=op.pieces[0]!.map(p=>p.x); expect(Math.min(...xs0)).toBe(0); expect(Math.max(...xs0)).toBe(1050);
+    const xs1=op.pieces[1]!.map(p=>p.x); expect(Math.min(...xs1)).toBe(1950); expect(Math.max(...xs1)).toBe(3000);
+    const ys=op.pieces[0]!.map(p=>p.y); expect(Math.max(...ys)-Math.min(...ys)).toBeCloseTo(200);
+  });
+  it('perpendicular distance + vertical wall angle 90 + end clamp drops tiny piece',()=>{
+    const vw=wallPolygonPoints({x:0,y:0},{x:0,y:3000},100);
+    const op=wallOpeningAt(vw,{x:0,y:1500},1500)!;
+    expect(op.angleDeg).toBeCloseTo(90); expect(op.pieces.length).toBe(2);
+    const far=wallOpeningAt(wallPolygonPoints({x:0,y:0},{x:3000,y:0},200),{x:1500,y:400},900)!;
+    expect(far.perpDist).toBeCloseTo(400);
+    const end=wallOpeningAt(wallPolygonPoints({x:0,y:0},{x:3000,y:0},200),{x:100,y:0},900)!;
+    expect(end.pieces.length).toBe(1); // left piece would be 0mm -> dropped, gap clamped to wall start
+    expect(end.gapStart.x).toBe(0);
+    expect(wallOpeningAt([{x:0,y:0},{x:10,y:0},{x:10,y:10}],{x:5,y:5},900)).toBeNull();
+  });
+  it('title block lines carry drawing title, student, scale and projection',()=>{
+    const p=newProject('TP'); p.student.fullName='Test Student'; p.student.registerNo='R1';
+    p.subjects=[{id:'s1',subjectName:'Design',subjectCode:'AR101',faculty:'Prof X',assignmentTitle:'Studio 1',drawingTitle:'Library Plan',submissionDate:'2026-01-01',sheetNumber:'2',category:''}];
+    p.activeSubjectId='s1'; p.projection='third';
+    const rows=titleBlockLines(p,[]);
+    expect(rows).toContainEqual(['Drawing title','Library Plan']);
+    expect(rows).toContainEqual(['Student','Test Student']);
+    expect(rows).toContainEqual(['Projection','Third-angle']);
+    expect(rows).toContainEqual(['Scale · Sheet · Date','1:50 · 2 · 2026-01-01']);
+  });
+  it('sheet viewBox auto-fit pads bbox; true-scale uses scale denominator',()=>{
+    const p=newProject('VB'); p.shapes=[mk2({kind:'line',points:[{x:1000,y:1000},{x:3000,y:2000}]})];
+    const page=p.pages[0]!;
+    const vb=sheetViewBoxFor(p,page,'auto').split(' ').map(Number);
+    expect(vb[0]).toBeCloseTo(920); expect(vb[2]).toBeCloseTo(2160); expect(vb[3]).toBeCloseTo(1160);
+    const vt=sheetViewBoxFor(p,page,'true').split(' ').map(Number);
+    expect(vt[2]).toBe(page.widthMm*50); expect(vt[3]).toBe(page.heightMm*50);
+  });
+  it('storage safety helpers never crash without IndexedDB (jsdom)',async()=>{
+    expect(typeof lsSave([])).toBe('boolean');
+    await expect(loadBackupProjects()).resolves.toEqual([]);
+    await expect(findRecoveredProjects([])).resolves.toEqual([]);
+  });
+  it('direct PDF builder fails clearly where canvas is unavailable (jsdom)',async()=>{
+    const p=newProject('PDF'); p.shapes=[mk2({points:[{x:0,y:0},{x:100,y:0}]})];
+    await expect(buildSheetPdf(p,p.pages[0]!)).rejects.toThrow(/canvas/i);
+  });
+});

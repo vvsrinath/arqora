@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ArqoraProject, Institution } from '../core/model/types';
 import { newProject, ensureActivePage, uid, CURRENT_SCHEMA } from '../core/model/types';
-import { loadAllProjects, saveProjectLocal, deleteProject, exportArch, importArch, downloadBlob, exportAllArchZip, exportProjectPng, buildPrintHtml } from '../core/storage/arch';
+import { loadAllProjects, saveProjectLocal, deleteProject, exportArch, importArch, downloadBlob, exportAllArchZip, exportProjectPng, buildPrintHtml, buildSheetPdf, findRecoveredProjects, getLastSaveHealth } from '../core/storage/arch';
 import { shapesToDxf } from '../core/geometry/dxfExport';
 const VectorStudio = React.lazy(()=>import('../studios/vector/VectorStudio'));
 const TraceStudio = React.lazy(()=>import('../studios/trace/TraceStudio'));
@@ -65,6 +65,9 @@ export default function App(){
   const [textSize,setTextSize]=useState<number>(()=>ls('arqora:textsize',15));
   const [institutions,setInstitutionsState]=useState<Institution[]>(()=>ls('arqora:institutions',[]));
   const [toast,setToast]=useState(''); const [saveState,setSaveState]=useState<'saved'|'saving'|'error'>('saved');
+  const [recovered,setRecovered]=useState<ArqoraProject[]>([]);
+  const [storageWarn,setStorageWarn]=useState<{usedMB:number;quotaMB:number}|null>(null);
+  const projectRef=useRef<ArqoraProject|null>(null);
   const [paletteOpen,setPaletteOpen]=useState(false); const [paletteQ,setPaletteQ]=useState('');
   const [showNew,setShowNew]=useState(false); const [newName,setNewName]=useState('');
   const [showShortcuts,setShowShortcuts]=useState(false);
@@ -99,7 +102,15 @@ export default function App(){
 
   const notify=useCallback((m:string)=>{ setToast(m); clearTimeout(toastTimer.current); toastTimer.current=setTimeout(()=>setToast(''),4200); },[]);
 
-  useEffect(()=>{ (async()=>{ try{ const list=await loadAllProjects(); setProjects(list); if(list[0]!){ setProject(ensureActivePage(JSON.parse(JSON.stringify(list[0]!)))); } }catch{} finally{ setLoadingProjects(false); } })(); },[]);
+  useEffect(()=>{ (async()=>{ try{ const list=await loadAllProjects(); setProjects(list); if(list[0]!){ setProject(ensureActivePage(JSON.parse(JSON.stringify(list[0]!)))); }
+    try{ const rec=await findRecoveredProjects(list); if(rec.length){ let dismissed:string[]=[]; try{ dismissed=JSON.parse(localStorage.getItem('arqora:recovery-dismissed')||'[]'); }catch{} const sig=(x:ArqoraProject)=>`${x.id}:${x.updatedAt}`; const fresh=rec.filter(x=>!dismissed.includes(sig(x))); if(fresh.length) setRecovered(fresh); } }catch{}
+    try{ const est=await storageEstimate(); if(est && est.quotaMB>0 && est.usedMB/est.quotaMB>0.9) setStorageWarn(est); }catch{}
+  }catch{} finally{ setLoadingProjects(false); } })(); },[]);
+  useEffect(()=>{ projectRef.current=project; },[project]);
+  // Flush the current project on tab close/hide so a mid-edit kill loses at most the last seconds.
+  useEffect(()=>{ const flush=()=>{ const pj=projectRef.current; if(!pj) return; try{ clearTimeout(saveTimer.current); void saveProjectLocal(pj, projectsRef.current); }catch{} }; window.addEventListener('pagehide',flush); return ()=>window.removeEventListener('pagehide',flush); },[]);
+  const dismissRecovered=(x:ArqoraProject)=>{ try{ const sig=`${x.id}:${x.updatedAt}`; const cur=JSON.parse(localStorage.getItem('arqora:recovery-dismissed')||'[]'); localStorage.setItem('arqora:recovery-dismissed',JSON.stringify([...new Set([...cur,sig])])); }catch{} setRecovered(prev=>prev.filter(y=>y.id!==x.id)); };
+  const restoreRecovered=async(x:ArqoraProject)=>{ const np=ensureActivePage(JSON.parse(JSON.stringify(x))); const next=await saveProjectLocal(np,projectsRef.current); setProjects(next); projectsRef.current=next; setProject(np); setRecovered(prev=>prev.filter(y=>y.id!==x.id)); setView('draw'); notify(`Recovered autosave restored: “${np.name}”.`); };
   // Shared class preset (?preset=...): stash on load, apply once a project is ready
   useEffect(()=>{ try{ const q=new URLSearchParams(location.search).get('preset'); if(q){ const d=decodePreset(q); if(d) stashPendingPreset(d); const u=new URL(location.href); u.searchParams.delete('preset'); history.replaceState(null,'',u.toString()); } }catch{} },[]);
   useEffect(()=>{ if(!project||loadingProjects) return; const pend=takePendingPreset(); if(pend){ const np=applyPresetToProject(project,pend); setProject(np); setTimeout(()=>persist(np),400); notify('Class preset applied: college, subject, roll no., sheet and projection are set. Check Campus to customise.'); } },[project?.id,loadingProjects]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -107,7 +118,7 @@ export default function App(){
 
   const setInstitutions=(v:Institution[])=>{ setInstitutionsState(v); try{localStorage.setItem('arqora:institutions',JSON.stringify(v));}catch{} };
 
-  const persist=useCallback(async(p:ArqoraProject)=>{ setSaveState('saving'); try{ const next=await saveProjectLocal(p, projectsRef.current); setProjects(next); projectsRef.current=next; setSaveState('saved'); }catch{ setSaveState('error'); } },[]);
+  const persist=useCallback(async(p:ArqoraProject)=>{ setSaveState('saving'); try{ const next=await saveProjectLocal(p, projectsRef.current); setProjects(next); projectsRef.current=next; const h=getLastSaveHealth(); const anyOk=!h||h.lsOk||h.idbOk||h.opfsOk===true; setSaveState(anyOk?'saved':'error'); if(h&&!h.lsOk&&anyOk){ /* saved via IndexedDB/OPFS fallback */ } }catch{ setSaveState('error'); } },[]);
   const projectsRef=useRef<ArqoraProject[]>([]); useEffect(()=>{ projectsRef.current=projects; },[projects]);
 
   const mutate=useCallback((fn:(p:ArqoraProject)=>ArqoraProject,label='edit')=>{
@@ -147,7 +158,7 @@ export default function App(){
   const removeProject=async(id:string)=>{ if(!confirm('Delete this project permanently from this device? Export a .arch backup first if unsure.')) return; const next=await deleteProject(id,projects); setProjects(next); projectsRef.current=next; if(project?.id===id) setProject(next[0]!?ensureActivePage(JSON.parse(JSON.stringify(next[0]!))):null); notify('Project deleted.'); };
   const exportCurrent=async()=>{ if(!project) return; const b=await exportArch(project); downloadBlob(b,`${project.name.replace(/\s+/g,'-')}.arch`); try{localStorage.setItem('arqora:last-export',JSON.stringify(Date.now()));}catch{} notify('Exported .arch (ZIP container). Keep a copy — browser storage can be evicted.'); };
   const exportCurrentPng=async()=>{ if(!project) return; try{ const b=await exportProjectPng(project); downloadBlob(b,`${project.name.replace(/\s+/g,'-')}.png`); try{localStorage.setItem('arqora:last-export',JSON.stringify(Date.now()));}catch{} notify('PNG exported (2000px wide). For print, use PDF.'); }catch{ notify('PNG export failed in this browser.'); } setExportOpen(false); };
-  const exportCurrentPdf=()=>{ if(!project) return; goView('sheets'); setExportOpen(false); notify('Opening Sheets — in the print dialog choose “Save as PDF”, 100% actual size.'); setTimeout(()=>window.print(),700); };
+  const exportCurrentPdf=async()=>{ if(!project) return; setExportOpen(false); const pg=project.pages.find(x=>x.id===project.activePageId)||project.pages[0]!; try{ const blob=await buildSheetPdf(project,pg,institutions); downloadBlob(blob,`${project.name.replace(/\s+/g,'-')}-${pg.name.replace(/\s+/g,'-')}.pdf`); notify('PDF downloaded directly (300 DPI render, true page size). For fully-vector lines use Sheets → Print (browser).'); }catch(e:any){ notify('Direct PDF failed: '+(e?.message||'unknown')+' — opening Sheets print instead.'); goView('sheets'); setTimeout(()=>window.print(),700); } };
   const importFile=async(f:File)=>{ try{ const p=await importArch(f); ensureActivePage(p); const next=await saveProjectLocal(p,projects); setProjects(next); projectsRef.current=next; setProject(p); setView('draw'); notify(`Imported “${p.name}” ✓`); }catch(e:any){ notify(`Import failed: ${e.message||e}`); } };
 
   const paletteItems=useMemo(()=>[
@@ -208,15 +219,35 @@ export default function App(){
         {project && <><button className="btn small secondary" onClick={undo}>↩ {tt('common.undo')}</button><button className="btn small secondary" onClick={redo}>↪ {tt('common.redo')}</button><button className="btn small secondary" onClick={()=>project&&persist(project).then(()=>notify('Saved ✓'))} >{tt('common.save')}</button><span style={{position:'relative',display:'inline-block'}}><button className="btn small btn-primary-cta" onClick={()=>setExportOpen(v=>!v)} aria-haspopup="menu" aria-expanded={exportOpen}>Export ▾</button>
         {exportOpen && <span role="menu" style={{position:'absolute',right:0,top:'calc(100% + 6px)',zIndex:80,background:'var(--surface)',border:'1px solid var(--border)',borderRadius:12,padding:8,display:'flex',flexDirection:'column',gap:6,minWidth:230,boxShadow:'0 16px 40px rgba(0,0,0,0.16)'}} onMouseLeave={()=>setExportOpen(false)}>
           <button className="btn small secondary" onClick={()=>{ exportCurrent(); setExportOpen(false); }}>⬇ .arch project file</button>
-          <button className="btn small secondary" onClick={exportCurrentPdf}>⬇ PDF (print sheet, vectors)</button>
+          <button className="btn small secondary" onClick={exportCurrentPdf}>⬇ PDF (direct, this sheet)</button>
           <button className="btn small secondary" onClick={exportCurrentPng}>⬇ PNG image</button>
           <button className="btn small secondary" onClick={async()=>{ if(!project) return; const b=new Blob([shapesToDxf(project.shapes)],{type:'application/dxf'}); downloadBlob(b,`${project.name.replace(/\s+/g,'-')}.dxf`); setExportOpen(false); notify('DXF exported (ASCII, mm) — opens directly in AutoCAD.'); }}>⬇ DXF for AutoCAD</button>
           <button className="btn small secondary" onClick={async()=>{ if(!project) return; const b=new Blob([buildPrintHtml(project)],{type:'text/html'}); downloadBlob(b,`${project.name.replace(/\s+/g,'-')}-sheets.html`); setExportOpen(false); notify('All-sheets HTML downloaded — open it and Print → Save as PDF (multi-page).'); }}>⬇ All sheets PDF pack (HTML)</button>
         </span>}</span></>}
         <button className="btn small secondary" onClick={()=>setPaletteOpen(true)} aria-label={tt('app.commandPalette')}>🔍 ⌘K</button>
       </div>
+      {recovered.length>0 && <div className="card no-print" role="alert" style={{borderColor:'var(--warn)',marginBottom:12}}>
+        <h3 style={{marginTop:0}}>🛟 Recovered autosave found</h3>
+        <p className="muted">A previous version of your work was kept safe on this device when the last save did not finish cleanly. Restore keeps the current copy too — you can Undo after restoring.</p>
+        {recovered.map(x=>(
+          <div key={x.id} className="row wrap" style={{marginBottom:8}}>
+            <span style={{flex:1,minWidth:180}}><strong>{x.name}</strong> <span className="muted small">backup saved {new Date(x.updatedAt).toLocaleString()} · {x.shapes.length} shapes</span></span>
+            <button className="btn small" onClick={()=>restoreRecovered(x)}>Restore this version</button>
+            <button className="btn small secondary" onClick={()=>dismissRecovered(x)}>Dismiss</button>
+          </div>))}
+      </div>}
+      {storageWarn && <div className="card no-print" role="alert" style={{borderColor:'var(--danger)',marginBottom:12}}>
+        <h3 style={{marginTop:0}}>⚠ Device storage is almost full</h3>
+        <p className="muted">ARQORA is using about {storageWarn.usedMB.toFixed(0)} MB of {storageWarn.quotaMB.toFixed(0)} MB on this browser. Autosave still works, but export .arch backups now so nothing is lost if the browser clears space.</p>
+        <div className="row wrap"><button className="btn small" disabled={!project} onClick={exportCurrent}>Export .arch backup now</button><button className="btn small secondary" onClick={()=>setStorageWarn(null)}>Dismiss</button></div>
+      </div>}
+      {saveState==='error' && <div className="card no-print" role="alert" style={{borderColor:'var(--danger)',marginBottom:12}}>
+        <h3 style={{marginTop:0}}>⚠ Could not save on this device</h3>
+        <p className="muted">Every local store failed (storage is likely full). Your work is still on screen — export a .arch backup right away, then free browser storage and press Retry.</p>
+        <div className="row wrap"><button className="btn small" disabled={!project} onClick={exportCurrent}>Export .arch backup now</button><button className="btn small secondary" disabled={!project} onClick={()=>project&&persist(project).then(()=>notify('Retry save done — check the Saved chip.'))}>Retry save</button></div>
+      </div>}
       <StudioErrorBoundary resetKey={view+ (project?.id||'')} diagnostics={{view, projectName: project?.name, shapes: project?.shapes.length}}><React.Suspense fallback={<div className="card"><div className="skeleton" aria-label="Loading…"/><p className="muted" style={{marginTop:10}}>Opening… this loads only what you tapped, so the phone stays fast.</p></div>}>{renderView()}</React.Suspense></StudioErrorBoundary>
-      <footer className="muted small no-print" style={{marginTop:28,textAlign:'center'}}>ARQORA 3.6.0 · © 2026 Srinath Vatchavari Venkateshan — All rights reserved · Created & developed by Srinath Vatchavari Venkateshan · Offline-first PWA · Projects stored locally — export .arch backups regularly.</footer>
+      <footer className="muted small no-print" style={{marginTop:28,textAlign:'center'}}>ARQORA 3.7.0 · © 2026 Srinath Vatchavari Venkateshan — All rights reserved · Created & developed by Srinath Vatchavari Venkateshan · Offline-first PWA · Projects stored locally — export .arch backups regularly.</footer>
     </main>
 
     <nav className="bottom-nav no-print" aria-label="Mobile navigation">

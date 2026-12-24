@@ -267,3 +267,10 @@
 - New geometry helpers: wallPolygonPoints, angleDegAt (unit-tested: offsets, 90°/180°/45° cases, degenerate wall); angular SVG rendering for canvas/export/Sheets.
 - Tests: 108 pass.
 - Known limits: wall openings are punched by erasing a segment then inserting a door/window block (click-to-punch openings not yet built); block sizes are standard defaults — resize/rotate with selection handles.
+
+## 3.7.0 — Autosave safety net, direct PDF, wall openings
+- Autosave safety: every save keeps the previous version in a separate IndexedDB backup store before overwriting; if the primary record is missing/corrupt or older than its backup, a "Recovered autosave found" banner offers one-tap restore (dismiss remembers per-version). Save health is tracked across localStorage/IndexedDB/OPFS — the header chip only says Saved when at least one store succeeded; storage-full (>90% quota) and total save failure show actionable banners with Export .arch + Retry. pagehide flush saves the in-flight project when the tab closes.
+- Direct PDF: Sheets primary button now generates a real PDF file (pdf-lib) at true page size with a 300-DPI composite (drawing inset by margins, title-block strip, placed images with crop/opacity/blend/rotation) — no print dialog, works on phones. Browser Print remains for fully-vector plotter output. Header Export ▾ PDF also direct. Verified live: 785 KB PDF, MediaBox exactly 420×297 mm (A3).
+- Wall openings: tapping a Door/Double-Door/Window block ON a wall punches an opening (900/1500 mm) centred at the tap, splits the wall into pieces, and aligns the block to the wall direction (window centred on the wall). Verified live: toast + door placed in gap, shapes 26→30, zero console errors.
+- Tests: 115 pass (wall centreline/opening geometry, title-block lines, sheet viewBox auto/true-scale, storage helpers).
+- Honest trade-off: direct PDF is a 300-DPI raster embed (not vector) — labelled in the UI; use Print (browser) for vector lines.

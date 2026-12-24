@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ArqoraProject, Shape, Tool, Vec } from '../../core/model/types';
 import { LINE_WEIGHTS, DASHES, makeShape, uid } from '../../core/model/types';
-import { bbox, hitTest, snapPoint, dist, douglasPeucker, offsetPolyline, rotatePts, scalePts, mirrorPts, polygonArea, perimeter, trimPath, extendPath, findHatchTarget, joinPaths, splitPath, cloneShapesWithOffset, filletPath, alignDeltas, chaikin, joinPathsAt, shapesInMarquee, wallPolygonPoints, angleDegAt } from '../../core/geometry/utils';
+import { bbox, hitTest, snapPoint, dist, douglasPeucker, offsetPolyline, rotatePts, scalePts, mirrorPts, polygonArea, perimeter, trimPath, extendPath, findHatchTarget, joinPaths, splitPath, cloneShapesWithOffset, filletPath, alignDeltas, chaikin, joinPathsAt, shapesInMarquee, wallPolygonPoints, angleDegAt, wallOpeningAt, type WallOpening } from '../../core/geometry/utils';
 import { simplifyPointsWasm } from '../../core/wasm/kernel';
 import { useT } from '../../core/i18n';
 import { parseDxf } from '../../core/geometry/dxf';
@@ -150,6 +150,36 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   const commitShape=(s:Shape)=>{ update(p=>{ const np={...p, shapes:[...p.shapes,s]}; return np; }); setSelId(s.id); };
   const placeBlock=(pt:Vec)=>{
     if(!blockKind) return;
+    // Door/window blocks clicked ON a wall punch an opening and align to the wall direction.
+    if(blockKind==='door'||blockKind==='doorDouble'||blockKind==='window'){
+      const openingLen = blockKind==='door'? 900 : 1500;
+      let best:{sh:Shape; op:WallOpening}|null=null;
+      for(const sh of project.shapes){
+        const isWall = sh.kind==='polygon' && sh.points.length===4 && (sh.name.startsWith('Wall') || (sh.layerId==='walls' && sh.fill==='url(#hatch-concrete)'));
+        if(!isWall) continue;
+        const op=wallOpeningAt(sh.points,pt,openingLen);
+        if(op && op.perpDist<=op.thickness && (!best || op.perpDist<best.op.perpDist)) best={sh,op};
+      }
+      if(best){
+        const op=best.op; const wallSh=best.sh;
+        const resolveLayer=(id:string)=> project.layers.some(l=>l.id===id)? id : activeLayer;
+        const layerColor=(id:string)=>{ const c=project.layers.find(l=>l.id===resolveLayer(id))?.color; return c&&c.startsWith('#')? c : '#111827'; };
+        const def=BLOCK_DEFS.find(b=>b.kind===blockKind);
+        const preTx = blockKind==='window'? {x:0,y:-75} : {x:0,y:0}; // centre window symbol on wall centreline
+        const gid2=uid();
+        const blockNews=blockShapes(blockKind,{x:0,y:0}).map(bs=>{
+          const layerId=resolveLayer(bs.layerId);
+          const moved=bs.points.map(q=>({x:q.x+preTx.x,y:q.y+preTx.y}));
+          const placed=rotatePts(moved,op.angleDeg,{x:0,y:0}).map(q=>({x:q.x+op.gapStart.x,y:q.y+op.gapStart.y}));
+          return makeShape({kind:bs.kind as Shape['kind'],layerId,name:`${def?.label||blockKind}`,points:placed,text:bs.text,fontSizeMm: bs.kind==='text'? 180 : undefined,stroke:layerColor(layerId),strokeWidthMm:bs.strokeWidthMm,fill:'none',dash:'',groupId:gid2});
+        });
+        const pieces=op.pieces.map((pts2,i)=>makeShape({...wallSh,id:uid(),name:`Wall (opening ${blockKind} ${i+1})`,points:pts2}));
+        update(pr=>({...pr,shapes:[...pr.shapes.filter(x=>x.id!==wallSh.id),...pieces,...blockNews]}));
+        setSelIds(blockNews.map(x=>x.id));
+        notify(`Opening punched in “${wallSh.name}” — ${def?.label||blockKind} placed in the ${openingLen} mm gap, aligned to the wall. Undo restores the wall.`);
+        return;
+      }
+    }
     const gid=uid();
     const resolveLayer=(id:string)=> project.layers.some(l=>l.id===id)? id : activeLayer;
     const layerColor=(id:string)=>{ const c=project.layers.find(l=>l.id===resolveLayer(id))?.color; return c&&c.startsWith('#')? c : '#111827'; };
@@ -423,7 +453,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
       <p className="muted" role="status">{blockKind? `Placing ${BLOCK_DEFS.find(b=>b.kind===blockKind)?.label} — tap to insert, Esc to cancel.` : TOOLS.find(t=>t.id===tool)?.hint} {snapKind?`· Snapped: ${snapKind}`:''} · Cursor {cursor.x.toFixed(0)}, {cursor.y.toFixed(0)} mm · Scroll to zoom, right-drag / Pan tool to move.</p>
 
  {(tool==='wall'||tool==='angledim'||blockKind) && <div className="toolbar no-print" style={{marginBottom:10,padding:'8px 12px'}} role="region" aria-label="Active placement options">
-        {tool==='wall' && <><span className="muted small" style={{fontWeight:700}}>🧱 Wall thickness</span><label style={{margin:0}}>Thickness<select aria-label="Wall thickness in millimetres" value={wallT} onChange={e=>setWallT(+e.target.value)} style={{width:110,marginLeft:6}}>{[100,115,200,230,300].map(t2=><option key={t2} value={t2}>{t2} mm{t2===200?' (external)':t2===100?' (internal)':''}</option>)}</select></label><span className="muted small">Tap start → tap end. Walls land on the Walls layer as a filled polygon — erase a segment with the Eraser to punch an opening, then insert a door/window block there.</span></>}
+        {tool==='wall' && <><span className="muted small" style={{fontWeight:700}}>🧱 Wall thickness</span><label style={{margin:0}}>Thickness<select aria-label="Wall thickness in millimetres" value={wallT} onChange={e=>setWallT(+e.target.value)} style={{width:110,marginLeft:6}}>{[100,115,200,230,300].map(t2=><option key={t2} value={t2}>{t2} mm{t2===200?' (external)':t2===100?' (internal)':''}</option>)}</select></label><span className="muted small">Tap start → tap end. Walls land on the Walls layer as a filled polygon. To add an opening: pick a Door/Window block (▦ Blocks), then tap ON the wall — the opening is punched and the block aligns to the wall automatically.</span></>}
         {tool==='angledim' && <span className="muted small" style={{fontWeight:700}}>∠ Angle: step {(draftPts.length+1)}/3 — {draftPts.length===0?'tap the vertex':draftPts.length===1?'tap a point on edge 1':'tap a point on edge 2'}</span>}
         {blockKind && <><span className="muted small" style={{fontWeight:700}}>Placing: {BLOCK_DEFS.find(b=>b.kind===blockKind)?.label} — tap the canvas to insert (snaps to grid/endpoints)</span><button className="btn small danger" onClick={()=>setBlockKind(null)}>Cancel (Esc)</button></>}
       </div>}
@@ -519,7 +549,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
           <div className="row"><strong className="small">Properties</strong><span className="spacer"/><button className="icon-btn small" onClick={()=>setInspectorOpen(false)} aria-label="Close properties">✕</button></div>
           <div className="panel" id="block-library" aria-label="Block Library">
             <h4>▦ Block Library</h4>
-            <p className="muted small">Tap a block, then tap the canvas to insert it — grouped, on its proper layer (doors/windows/furniture), snapped to grid &amp; endpoints. Tap again to place more; Esc stops. Drag to move, handles to resize/rotate.</p>
+            <p className="muted small">Tap a block, then tap the canvas to insert it — grouped, on its proper layer (doors/windows/furniture), snapped to grid &amp; endpoints. Door/Window blocks tapped ON a wall punch an opening and align to it. Tap again to place more; Esc stops.</p>
             <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:6}}>
               {BLOCK_DEFS.map(bd=>(
                 <button key={bd.kind} className={`btn small ${blockKind===bd.kind?'':'secondary'}`} style={{minHeight:56,display:'flex',flexDirection:'column',alignItems:'center',gap:2,padding:'8px 4px'}} aria-pressed={blockKind===bd.kind} title={`${bd.label} — ${bd.hint}`} onClick={()=>{ setBlockKind(blockKind===bd.kind? null: bd.kind); try{navigator.vibrate?.(8);}catch{} }}>
