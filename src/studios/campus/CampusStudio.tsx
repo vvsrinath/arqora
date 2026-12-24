@@ -18,7 +18,7 @@ function QuickTitleBlock({project, institutions, setInstitutions, update, notify
   const inst=institutions.find(i=>i.id===project.institutionId);
   const subj=project.subjects.find(x=>x.id===project.activeSubjectId);
   const [f,setF]=useState({college:inst?.name||'', department:inst?.department||'Department of Architecture', subjectCode:subj?.subjectCode||'', rollNo:project.student.rollNo||'', sheetNo:subj?.sheetNumber||'1', projection:project.projection});
-  const [shared,setShared]=useState('');
+  const [shared,setShared]=useState(''); const [qrData,setQrData]=useState('');
   const apply=()=>{
     const newInst: Institution = inst? {...inst,name:f.college||inst.name,department:f.department,projection:f.projection} : {id:uid(),name:f.college||'My College',abbr:'',university:'',department:f.department,verified:false,preferredSheets:['A3','A2'],titleBlockLayout:'Bottom-right horizontal',studentFields:['Register number','Roll number','Batch','Semester','Section'],projection:f.projection};
     if(!inst) setInstitutions([...institutions,newInst]);
@@ -30,12 +30,19 @@ function QuickTitleBlock({project, institutions, setInstitutions, update, notify
       return np; });
     notify('Title block saved on this device (30-second setup done).');
   };
-  const share=()=>{
+  const share=async()=>{
     const page=project.pages.find(x=>x.id===project.activePageId)||project.pages[0]!;
     const preset:ClassPreset={college:f.college,department:f.department,subjectCode:f.subjectCode,rollNo:f.rollNo,sheetNo:f.sheetNo,projection:f.projection as any,scale:project.scale,sheetSize:page?.size,orientation:page?.orientation,marginMm:page?.marginMm};
     const url=`${location.origin}${location.pathname}?preset=${encodePreset(preset)}`;
-    setShared(url);
-    try{ navigator.clipboard.writeText(url); notify('Class preset link copied — share it with your class.'); }catch{ notify('Preset link ready below — copy and share it.'); }
+    setShared(url); setQrData('');
+    try{ await navigator.clipboard.writeText(url); }catch{}
+    try{ const QR=await import('qrcode'); setQrData(await QR.toDataURL(url,{width:560,margin:2})); notify('Class preset ready — link copied, QR generated below. Scan it or share the link.'); }
+    catch{ notify('Preset link ready below — copy and share it (QR could not be generated on this device).'); }
+  };
+  const printQrCard=()=>{
+    if(!qrData||!shared) return notify('Share the preset first — the QR encodes that link.');
+    const html=`<!doctype html><html><head><meta charset="utf-8"><title>ARQORA class preset QR</title><style>body{font-family:system-ui;text-align:center;margin:16mm} h1{font-size:26pt;color:#0f766e;margin:0} img{width:70mm;height:70mm;margin:8mm 0} .url{font-size:10pt;word-break:break-all} .preset{font-size:13pt;line-height:1.6}</style></head><body><h1>Scan to load class settings</h1><p class="preset"><strong>${f.college||'Your college'}</strong> · ${f.department}<br/>Subject ${f.subjectCode||'—'} · Roll no. ${f.rollNo||'—'} · Sheet ${f.sheetNo||'1'} · ${f.projection}-angle · ${project.scale}</p><img src="${qrData}" alt="QR code for ARQORA class preset"/><p>Point any phone camera at this code — ARQORA opens offline with these settings pre-filled. No account, nothing uploaded.</p><p class="url">${shared}</p></body></html>`;
+    const b=new Blob([html],{type:'text/html'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='arqora-preset-qr.html'; a.click(); notify('QR card downloaded — print it and pin it in the studio.');
   };
   return <div className="card" style={{marginBottom:14}}>
     <h3 style={{marginTop:0}}>⚡ 30-second title block</h3>
@@ -54,6 +61,14 @@ function QuickTitleBlock({project, institutions, setInstitutions, update, notify
       <span className="muted small">Sheet: {project.pages.find(x=>x.id===project.activePageId)?.size} · margins {project.pages.find(x=>x.id===project.activePageId)?.marginMm} mm · scale {project.scale} (set in Sheets)</span>
     </div>
     {shared && <div style={{marginTop:10}}><label>Your class preset link (opens ARQORA with everything pre-filled)</label><input readOnly value={shared} onClick={e=>(e.target as HTMLInputElement).select()}/></div>}
+    {qrData && <div style={{marginTop:12,display:'flex',gap:16,flexWrap:'wrap',alignItems:'flex-start'}} role="region" aria-label="Preset QR code">
+      <img src={qrData} alt="QR code encoding the class preset link" style={{width:172,height:172,border:'1px solid var(--border)',borderRadius:12,background:'#fff'}}/>
+      <div style={{flex:1,minWidth:220}}>
+        <strong>Scan to load these class settings</strong>
+        <p className="muted small">Classmates: point any phone camera at this code — ARQORA opens with college, subject, roll number, sheet and projection pre-filled.{' '}Works offline after first open; nothing is uploaded.</p>
+        <button className="btn small secondary" onClick={printQrCard}>🖨 Print QR card</button>
+      </div>
+    </div>}
   </div>;
 }
 export default function CampusStudio({project, institutions, setInstitutions, update, notify}:Props){

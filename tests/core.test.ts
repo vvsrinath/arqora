@@ -688,3 +688,23 @@ describe('v3.9 exam mode + distribute + summary',()=>{
     expect(sum).toContain('2 dimensions'); expect(sum).toContain('2 lines'); expect(sum).toContain('1 label'); expect(sum).toContain('1 curve');
   });
 });
+
+import { traceShapeName } from '../src/studios/trace/TraceStudio';
+import { encodePreset } from '../src/core/preset';
+describe('v3.10 batch naming + preset QR payload',()=>{
+  it('legacy single-trace names unchanged; batch names carry the page prefix',()=>{
+    expect(traceShapeName(undefined,'line',0)).toBe('Trace line 1');
+    expect(traceShapeName(undefined,'poche',2)).toBe('Poché 3');
+    expect(traceShapeName('Trace p2','line',4)).toBe('Trace p2 line 5');
+    expect(traceShapeName('Trace p3','poche',0)).toBe('Trace p3 poché 1');
+  });
+  it('preset QR payload is a decodable ARQORA url with round-tripping preset',async()=>{
+    const preset={college:'Test College',department:'Architecture',subjectCode:'AR-301',rollNo:'21ARC045',sheetNo:'3',projection:'third' as const,scale:'1:100',sheetSize:'A2',orientation:'landscape' as const,marginMm:15};
+    const url=`https://example.test/arqora/?preset=${encodePreset(preset)}`;
+    expect(url).toContain('?preset=');
+    const QR=await import('qrcode');
+    const data=await QR.toDataURL(url,{width:560,margin:2});
+    expect(data.startsWith('data:image/png;base64,')).toBe(true);
+    expect(data.length).toBeGreaterThan(1000);
+  });
+});

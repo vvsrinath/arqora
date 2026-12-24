@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { ArqoraProject, Vec } from '../../core/model/types';
 import { makeShape, uid } from '../../core/model/types';
 import { sauvola, bradley, thin, skeletonToPolylines, marchingContours, denoise, enhanceGray, autoPaperCorners, analyzeImage, findOverlapOffset, grayOfImage, type PhotoQuality } from '../../core/geometry/imageTrace';
@@ -32,9 +32,17 @@ export function tracedRoomDims(shapes: {kind:string;name:string;points:{x:number
 }
 interface Props { project: ArqoraProject; update:(fn:(p:ArqoraProject)=>ArqoraProject,label?:string)=>void; notify:(m:string)=>void; goDraw?:()=>void; }
 
+/** Shape naming for traces: legacy single-trace names, or per-page batch names. Pure + exported for tests. */
+export function traceShapeName(prefix: string | undefined, kind: 'line' | 'poche', i: number): string {
+  if (prefix) return `${prefix} ${kind === 'line' ? 'line' : 'poché'} ${i + 1}`;
+  return kind === 'line' ? `Trace line ${i + 1}` : `Poché ${i + 1}`;
+}
+export interface BatchQueueItem { id: string; seq: number; fileName: string; img: HTMLImageElement; status: 'pending' | 'running' | 'done' | 'failed'; shapes: number; error?: string; }
+
 export default function TraceStudio({project, update, notify, goDraw}:Props){
   const tr=useT();
   const [img,setImg]=useState<HTMLImageElement|null>(null);
+  const imgRef=useRef<HTMLImageElement|null>(null);
   const [imgName,setImgName]=useState('');
   const [corners,setCorners]=useState<Vec[]|null>(null);
   const [dragIdx,setDragIdx]=useState<number|null>(null);
@@ -48,6 +56,11 @@ export default function TraceStudio({project, update, notify, goDraw}:Props){
   const [sheet,setSheet]=useState('A3'); const [calA,setCalA]=useState<Vec|null>(null); const [calB,setCalB]=useState<Vec|null>(null); const [calMm,setCalMm]=useState(1000);
   const [overlay,setOverlay]=useState(0.6); const [quality,setQuality]=useState<PhotoQuality|null>(null); const [compare,setCompare]=useState<'overlay'|'split'|'original'|'vector'>('overlay');
   const [generatedIds,setGeneratedIds]=useState<string[]>([]);
+  const generatedIdsRef=useRef<string[]>([]);
+  const [queue,setQueue]=useState<BatchQueueItem[]>([]); const [queueRunning,setQueueRunning]=useState(false);
+  const queueRef=useRef<BatchQueueItem[]>([]); const queueSeqRef=useRef(0); const queueCancelRef=useRef(false); const batchRef=useRef<HTMLInputElement>(null);
+  useEffect(()=>{ imgRef.current=img; },[img]);
+  useEffect(()=>{ queueRef.current=queue; },[queue]);
   const [stitchAxis,setStitchAxis]=useState<'h'|'v'>('h'); const [cornersTouched,setCornersTouched]=useState(false); const [scanMode,setScanMode]=useState<'bw'|'gray'|'photo'>('bw'); const [scanUrl,setScanUrl]=useState<string|null>(null); const [warpedUrl,setWarpedUrl]=useState<string|null>(null); const [ba2,setBa2]=useState(55); const [cornerLoupe,setCornerLoupe]=useState<{cx:number;cy:number;fx:number;fy:number}|null>(null); const stitchRef=useRef<HTMLInputElement>(null);
   const [pdfPages,setPdfPages]=useState(0); const [pdfPage,setPdfPage]=useState(1); const pdfBufRef=useRef<ArrayBuffer|null>(null); const activeWorkerRef=useRef<Worker|null>(null); const cancelledRef=useRef(false);
   const canvasRef=useRef<HTMLCanvasElement>(null); const wrapRef=useRef<HTMLDivElement>(null); const fileRef=useRef<HTMLInputElement>(null); const camRef=useRef<HTMLInputElement>(null);
@@ -86,7 +99,8 @@ export default function TraceStudio({project, update, notify, goDraw}:Props){
 
   const warpCanvas=(cornersOverride?:Vec[]): {canvas:HTMLCanvasElement; w:number; h:number} | null =>{
     const cs = cornersOverride || corners;
-    if(!img||!cs) return null;
+    const srcImg = imgRef.current || img;
+    if(!srcImg||!cs) return null;
     const [sw,sh]=SHEETS[sheet]!; const scale=2; // px per mm in target (preview res)
     const tw=sw*scale, th=sh*scale;
     const hM=homography([{x:0,y:0},{x:tw,y:0},{x:tw,y:th},{x:0,y:th}], cs); // destination(swatch) -> source image? We need dst->src mapping for sampling
@@ -97,12 +111,12 @@ export default function TraceStudio({project, update, notify, goDraw}:Props){
     const H=homography(cs,[{x:0,y:0},{x:tw,y:0},{x:tw,y:th},{x:0,y:th}]);
     if(!H) return null;
     const inv=invert3(H); if(!inv) return null;
-    const srcC=document.createElement('canvas'); srcC.width=img.width; srcC.height=img.height; srcC.getContext('2d')!.drawImage(img,0,0);
-    const srcData=srcC.getContext('2d')!.getImageData(0,0,img.width,img.height);
+    const srcC=document.createElement('canvas'); srcC.width=srcImg.width; srcC.height=srcImg.height; srcC.getContext('2d')!.drawImage(srcImg,0,0);
+    const srcData=srcC.getContext('2d')!.getImageData(0,0,srcImg.width,srcImg.height);
     const out=ctx.createImageData(tw,th);
     for(let y=0;y<th;y++) for(let x=0;x<tw;x++){
       const s=applyH(inv,{x,y}); const sx=Math.round(s.x), sy=Math.round(s.y); const oi=(y*tw+x)*4;
-      if(sx>=0&&sy>=0&&sx<img.width&&sy<img.height){ const si=(sy*img.width+sx)*4; out.data[oi]=srcData.data[si]!; out.data[oi+1]=srcData.data[si+1]!; out.data[oi+2]=srcData.data[si+2]!; out.data[oi+3]=255; }
+      if(sx>=0&&sy>=0&&sx<srcImg.width&&sy<srcImg.height){ const si=(sy*srcImg.width+sx)*4; out.data[oi]=srcData.data[si]!; out.data[oi+1]=srcData.data[si+1]!; out.data[oi+2]=srcData.data[si+2]!; out.data[oi+3]=255; }
       else { out.data[oi]=255; out.data[oi+1]=255; out.data[oi+2]=255; out.data[oi+3]=255; }
     }
     ctx.putImageData(out,0,0); return {canvas:c,w:tw,h:th};
@@ -193,7 +207,7 @@ export default function TraceStudio({project, update, notify, goDraw}:Props){
       for(let i=0;i<w*h;i++) gray[i]=0.299*data.data[i*4]!+0.587*data.data[i*4+1]!+0.114*data.data[i*4+2]!;
       let bin:Uint8ClampedArray|null=null;
       try{ const grayCopy=new Uint8ClampedArray(gray).buffer; const r=await workerCall<{bin:ArrayBuffer}>({type:'clean',gray:grayCopy,w,h,method,threshold},['gray']); bin=new Uint8ClampedArray(r.bin); }
-      catch(e:any){ if(cancelledRef.current||e?.message==='__cancelled__'){ setBusy(0); notify('Cancelled — your photo is untouched.'); return; } bin=null; }
+      catch(e:any){ if(cancelledRef.current||e?.message==='__cancelled__'){ setBusy(0); notify('Cancelled — your photo is untouched.'); resolve(false); return; } bin=null; }
       if(!bin){
         const enhanced=(await enhanceWasm(gray,w,h,1.35,0)) || enhanceGray(gray,w,h,1.35,0);
         if(method==='sauvola'){ bin=(await sauvolaWasm(enhanced,w,h,0.22,31)) || sauvola(enhanced,w,h,0.22,31); }
@@ -216,7 +230,7 @@ export default function TraceStudio({project, update, notify, goDraw}:Props){
     },30);
   });
 
-  const runTrace=(binOverride?:{data:Uint8ClampedArray;w:number;h:number})=>new Promise<boolean>((resolve)=>{
+  const runTrace=(binOverride?:{data:Uint8ClampedArray;w:number;h:number}, namePrefix?:string, appendIds?:boolean)=>new Promise<boolean>((resolve)=>{
     cancelledRef.current=false;
     const binaryState = binOverride || binaryRef.current || binary;
     if(!binaryState){ notify('Clean the image first (Step 3).'); resolve(false); return; }
@@ -243,12 +257,12 @@ export default function TraceStudio({project, update, notify, goDraw}:Props){
           const skel = (await thinWasm(bin, w, h)) || thin(bin, w, h);
           lines = skeletonToPolylines(skel, w, h, toMm, 1.2 * Math.max(1, sw / 297));
         }
-        newShapes=lines.map((pts,i)=>makeShape({kind:'polyline',layerId:'walls',name:`Trace line ${i+1}`,points:pts,stroke:'#111827',strokeWidthMm:0.35,fill:'none'}));
+        newShapes=lines.map((pts,i)=>makeShape({kind:'polyline',layerId:'walls',name:traceShapeName(namePrefix,'line',i),points:pts,stroke:'#111827',strokeWidthMm:0.35,fill:'none'}));
       } else {
         let contours:[number,number][][]|null=null;
         try{ const copy=new Uint8ClampedArray(bin).buffer; const r=await workerCall<{contours:[number,number][][]}>({type:'filled',bin:copy,w,h},['bin']); contours=r.contours; }catch{ contours=null; }
         if(!contours) contours=marchingContours(bin,w,h);
-        newShapes=contours.filter(c=>c.length>=4).map((c,i)=>{ const pts=c.map(([x,y])=>toMm({x,y})); return makeShape({kind:'polygon',layerId:'walls',name:`Poché ${i+1}`,points:pts,fill:'#111827',fillOpacity:0.9,stroke:'#111827',strokeWidthMm:0.25}); });
+        newShapes=contours.filter(c=>c.length>=4).map((c,i)=>{ const pts=c.map(([x,y])=>toMm({x,y})); return makeShape({kind:'polygon',layerId:'walls',name:traceShapeName(namePrefix,'poche',i),points:pts,fill:'#111827',fillOpacity:0.9,stroke:'#111827',strokeWidthMm:0.25}); });
       }
       if(!newShapes.length){ setBusy(0); notify('No shapes found. Adjust cleaning (threshold / method) or check the photo is in focus.'); resolve(false); return; }
       // cap for performance
@@ -256,13 +270,50 @@ export default function TraceStudio({project, update, notify, goDraw}:Props){
       // Rust/WASM simplification pass when available (fallback: TS douglasPeucker already applied upstream)
       try{ const ex=await loadKernelExport(); if(ex){ for(const sh of capped){ const w=await simplifyPointsWasm(sh.points, Math.max(1,sw/297)); if(w&&w.length>=2) sh.points=w; } } }catch{}
       update(p=>({...p,shapes:[...p.shapes,...capped]}));
-      setGeneratedIds(capped.map(s=>s.id));
+      const _ids=capped.map(s=>s.id); generatedIdsRef.current=appendIds? [...generatedIdsRef.current,..._ids] : _ids; setGeneratedIds(generatedIdsRef.current);
       setBusy(0); notify(`Traced ${capped.length} ${mode==='centerline'?'centreline':'filled'} shape(s)${newShapes.length>600?' (showing first 600 — increase simplify or clean more)':''}. Edit them in Draw, or delete the trace batch below.`);
       resolve(true);
     },30);
   });
 
-  const deleteTrace=()=>{ update(p=>({...p,shapes:p.shapes.filter(s=>!generatedIds.includes(s.id))})); setGeneratedIds([]); notify('Trace shapes removed.'); };
+  const deleteTrace=()=>{ update(p=>({...p,shapes:p.shapes.filter(s=>!generatedIds.includes(s.id))})); setGeneratedIds([]); generatedIdsRef.current=[]; notify('Trace shapes removed.'); };
+
+  // ---- Batch scan queue: several pages, one Process tap ----
+  const markQueue=(id:string,patch:Partial<BatchQueueItem>)=>setQueue(q=>q.map(x=>x.id===id?{...x,...patch}:x));
+  const addQueueFiles=async(files:File[])=>{
+    const imgs=files.filter(f=>f.type.startsWith('image/'));
+    if(!imgs.length) return notify('Pick image photos for the batch queue (PDFs: open singly with Page ‹ ›).');
+    const items:BatchQueueItem[]=[];
+    for(const f of imgs.slice(0,12)){ try{ const u=await downscaleImageFile(f,getPerfSettings().maxImageDim); const im=await loadImg(u); const seq=++queueSeqRef.current; items.push({id:uid(),seq,fileName:f.name,img:im,status:'pending',shapes:0}); }catch{} }
+    if(items.length){ setQueue(q=>[...q,...items]); notify(`${items.length} photo(s) added to the batch queue (pages p${queueSeqRef.current-items.length+1}–p${queueSeqRef.current}). Press Process queue when ready.`); }
+  };
+  const processQueue=async()=>{
+    if(queueRunning) return;
+    const pending=queueRef.current.filter(x=>x.status==='pending');
+    if(!pending.length) return notify('Add photos to the batch queue first.');
+    setQueueRunning(true); queueCancelRef.current=false;
+    let done=0,failed=0;
+    for(const item of pending){
+      if(queueCancelRef.current) break;
+      markQueue(item.id,{status:'running'});
+      try{
+        imgRef.current=item.img; setImg(item.img); setImgName(`Batch p${item.seq} — ${item.fileName}`); binaryRef.current=null; setBinary(null); setCleanedUrl(null);
+        await new Promise(r=>setTimeout(r,70));
+        let cornersOv:Vec[]|undefined; try{ const f2=autoPaperCorners(item.img); if(f2) cornersOv=f2; }catch{}
+        if(!cornersOv){ const w=item.img.width,h=item.img.height; cornersOv=[{x:20,y:20},{x:w-20,y:20},{x:w-20,y:h-20},{x:20,y:h-20}]; }
+        setCorners(cornersOv); setCornersTouched(true);
+        const okClean=await runClean(cornersOv);
+        if(!okClean||queueCancelRef.current) throw new Error(queueCancelRef.current?'cancelled':'clean failed');
+        const beforeCount=generatedIdsRef.current.length;
+        const okTrace=await runTrace(binaryRef.current||undefined, `Trace p${item.seq}`, true);
+        await new Promise(r=>setTimeout(r,60));
+        if(!okTrace) throw new Error('no shapes traced');
+        markQueue(item.id,{status:'done',shapes:Math.max(0,generatedIdsRef.current.length-beforeCount)}); done++;
+      }catch(e:any){ markQueue(item.id,{status:'failed',error:e?.message||'failed'}); failed++; }
+    }
+    setQueueRunning(false);
+    notify(`Batch scan ${queueCancelRef.current?'cancelled':'complete'}: ${done} page(s) traced${failed?`, ${failed} failed`:''}. Shapes are named “Trace p…” — refine them in Draw.`);
+  };
 
   const onCornerDown=(idx:number)=>(e:React.PointerEvent)=>{ e.preventDefault(); setDragIdx(idx); (e.target as Element).setPointerCapture?.(e.pointerId); };
   const onWrapMove=(e:React.PointerEvent)=>{ if(dragIdx===null||!img||!wrapRef.current) return; const r=wrapRef.current.getBoundingClientRect(); const scaleX=img.width/r.width, scaleY=img.height/r.height; const x=(e.clientX-r.left)*scaleX, y=(e.clientY-r.top)*scaleY; setCornersTouched(true); setCorners(cs=> cs? cs.map((c,i)=> i===dragIdx? {x:Math.max(0,Math.min(img.width,x)),y:Math.max(0,Math.min(img.height,y))}:c):cs); if(e.pointerType==='touch') setCornerLoupe({cx:e.clientX,cy:e.clientY,fx:Math.max(0,Math.min(1,x/img.width)),fy:Math.max(0,Math.min(1,y/img.height))}); };
@@ -293,6 +344,26 @@ export default function TraceStudio({project, update, notify, goDraw}:Props){
           {pdfPages>1 && <span className="row" style={{marginLeft:8}}><button className="btn small secondary" onClick={()=>renderPdfPage(pdfPage-1)} disabled={pdfPage<=1}>‹ Prev page</button><span className="chip">Page {pdfPage} / {pdfPages}</span><button className="btn small secondary" onClick={()=>renderPdfPage(pdfPage+1)} disabled={pdfPage>=pdfPages}>Next page ›</button></span>}
         </div>
         <p className="muted small" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault(); const f=e.dataTransfer.files[0]!; if(f) loadFile(f);}}>Tip: you can also drag &amp; drop an image onto the preview below. PDF: page 1 is imported and rendered on your device (pdf.js loads on demand).</p>
+      </div>
+
+      <div className="card" style={{marginBottom:14}} role="region" aria-label="Batch scan queue">
+        <h3 style={{marginTop:0}}>📚 Batch scan queue</h3>
+        <p className="muted small">Photograph several sheets, add them here, then press Process once — each page is auto-corrected, cleaned and traced as <span className="mono">Trace p1, p2…</span> shapes. Cancel stops the queue; finished pages stay in your project.</p>
+        <input ref={batchRef} type="file" accept="image/*" multiple hidden onChange={e=>{ const fs=Array.from(e.target.files||[]); if(fs.length) addQueueFiles(fs); e.target.value=''; }}/>
+        <div className="row wrap">
+          <button className="btn small" onClick={()=>batchRef.current?.click()}>📚 Add photos to queue</button>
+          <button className="btn small btn-primary-cta" disabled={queueRunning||!queue.some(x=>x.status==='pending')} onClick={processQueue}>▶ Process queue ({queue.filter(x=>x.status==='pending').length} pending)</button>
+          <button className="btn small danger" disabled={!queueRunning} onClick={()=>{ queueCancelRef.current=true; cancelledRef.current=true; notify('Cancelling batch queue after the current page…'); }}>Cancel queue</button>
+          <button className="btn small secondary" disabled={queueRunning||!queue.some(x=>x.status==='done'||x.status==='failed')} onClick={()=>{ setQueue(q=>q.filter(x=>x.status==='pending'||x.status==='running')); notify('Finished pages cleared from the queue (their traced shapes stay in the project).'); }}>Clear finished</button>
+        </div>
+        {queue.length>0 && <div style={{display:'flex',flexDirection:'column',gap:4,marginTop:10}} aria-label="Batch queue items">
+          {queue.map(it=>(
+            <div key={it.id} className="row wrap">
+              <span className={`chip ${it.status==='done'?'ok':it.status==='failed'?'err':it.status==='running'?'warn':''}`}>{it.status==='done'?`✓ p${it.seq} · ${it.shapes} shapes`:it.status==='failed'?`✗ p${it.seq} · ${it.error||'failed'}`:it.status==='running'?`🔄 p${it.seq} tracing…`:`⏳ p${it.seq} pending`}</span>
+              <span className="muted small" style={{flex:1,minWidth:120}}>{it.fileName}</span>
+              {it.status==='pending'&&!queueRunning && <button className="btn small secondary" onClick={()=>setQueue(q=>q.filter(x=>x.id!==it.id))}>Remove</button>}
+            </div>))}
+        </div>}
       </div>
 
       {img && quality && <div className="card" style={{marginBottom:14}} role="status" aria-label="Photo quality">

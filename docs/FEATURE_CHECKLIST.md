@@ -12,6 +12,8 @@
 - [x] Ortho Exam Mode: timed 5-question projection practice on the construction tutor, rubric-band grading, printable result slip
 - [x] Sheets: distribute placed images evenly (H/V) + arrow-key nudge (1mm, Shift 10mm)
 - [x] Draw canvas summary: sr-only aria-live plain-English summary + toggleable visible summary bar
+- [x] Trace batch scan queue: multi-photo queue, sequential auto-scan, per-page Trace pN naming, cancel/clear
+- [x] QR class preset: scannable QR of the ?preset= link in Campus + printable QR card
 - [x] Trace: import, perspective, clean, centreline + filled, calibrate, compare
 - [x] Orthographic: first/third angle, aligned views, conflicts, ambiguity, extrude, iso fallback
 - [x] Sheets: A0-A4, title block, grayscale, preflight, print PDF, tiling
