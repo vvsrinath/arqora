@@ -33,12 +33,29 @@ export interface SaveHealth { lsOk: boolean; idbOk: boolean; opfsOk: boolean | n
 let lastSaveHealth: SaveHealth | null = null;
 export function getLastSaveHealth(): SaveHealth | null { return lastSaveHealth; }
 
+let persistRequested=false;
+/** Ask Chrome to exempt this origin from automatic storage eviction (called once, on first save — incl. project creation). */
+export function ensureStoragePersisted(): void {
+  if (persistRequested) return; persistRequested=true;
+  try{ const st=(navigator as any).storage; if(st?.persist) void st.persist().catch(()=>{}); }catch{}
+}
+/** Synchronous-first flush: lsSave runs before any await, so calling this right before
+ *  opening the camera intent keeps the latest project on disk even if Android kills the tab. */
+export function flushProjectNow(p:ArqoraProject, list:ArqoraProject[]): ArqoraProject[] {
+  const updated={...p, updatedAt:new Date().toISOString(), revision:p.revision+1};
+  const next=[updated, ...list.filter(x=>x.id!==p.id)];
+  lsSave(next);
+  void (async()=>{ try{ const prev=await idbGet(p.id).catch(()=>null); if(prev && prev.revision!==updated.revision) await idbPut(prev, BACKUP_STORE).catch(()=>{}); await idbPut(updated); }catch{} if(opfsAvailable()){ try{ await opfsPut(updated); }catch{} } })();
+  ensureStoragePersisted();
+  return next;
+}
 export async function saveProjectLocal(p:ArqoraProject, list:ArqoraProject[]): Promise<ArqoraProject[]>{
   const updated={...p, updatedAt:new Date().toISOString(), revision:p.revision+1};
   const next=[updated, ...list.filter(x=>x.id!==p.id)];
+  const lsOk=lsSave(next); // synchronous first: a flush before camera/navigation keeps data even if the tab dies next
   // Safety net: keep the previous primary record as the recoverable backup BEFORE overwriting it.
   try{ const prev=await idbGet(p.id).catch(()=>null); if(prev && prev.revision!==updated.revision) await idbPut(prev, BACKUP_STORE).catch(()=>{}); }catch{}
-  const lsOk=lsSave(next);
+  ensureStoragePersisted();
   let idbOk=true; try{ await idbPut(updated); }catch{ idbOk=false; }
   let opfsOk: boolean|null=null; if(opfsAvailable()){ try{ opfsOk=await opfsPut(updated); }catch{ opfsOk=false; } }
   lastSaveHealth={ lsOk, idbOk, opfsOk, at:new Date().toISOString() };

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ArqoraProject, Institution } from '../core/model/types';
 import { newProject, ensureActivePage, uid, CURRENT_SCHEMA } from '../core/model/types';
-import { loadAllProjects, saveProjectLocal, deleteProject, exportArch, importArch, downloadBlob, exportAllArchZip, exportProjectPng, buildPrintHtml, buildSheetPdf, findRecoveredProjects, getLastSaveHealth } from '../core/storage/arch';
+import { loadAllProjects, saveProjectLocal, deleteProject, exportArch, importArch, downloadBlob, exportAllArchZip, exportProjectPng, buildPrintHtml, buildSheetPdf, findRecoveredProjects, getLastSaveHealth, flushProjectNow } from '../core/storage/arch';
 import { shapesToDxf } from '../core/geometry/dxfExport';
 const VectorStudio = React.lazy(()=>import('../studios/vector/VectorStudio'));
 const TraceStudio = React.lazy(()=>import('../studios/trace/TraceStudio'));
@@ -39,13 +39,13 @@ class StudioErrorBoundary extends React.Component<{ children: React.ReactNode; r
   static getDerivedStateFromError(e: unknown) { return { err: e instanceof Error ? e.message : String(e) }; }
   componentDidCatch(e: unknown) { console.error('[ARQORA studio error]', e); }
   render() {
-    if (this.state.err) return <div className="card" role="alert">
-      <h2 style={{marginTop:0}}>That screen hit a problem — your work is safe</h2>
-      <p className="muted">Your project autosaves locally and was not changed. Error: {this.state.err}</p>
+    if (this.state.err) { const isChunk=/dynamically imported module|module script failed|ChunkLoadError|Loading chunk/i.test(this.state.err); return <div className="card" role="alert">
+      <h2 style={{marginTop:0}}>{isChunk? 'A new app version is ready — reload to finish updating' : 'That screen hit a problem — your work is safe'}</h2>
+      <p className="muted">{isChunk? 'This happens right after an update while an old tab is still open. Your projects are saved on this device; reloading loads the new version safely.' : 'Your project autosaves locally and was not changed.'} Error: {this.state.err}</p>
       <div className="row wrap"><button className="btn" onClick={() => this.setState({ err: null })}>Try again</button>
       <button className="btn secondary" onClick={() => location.reload()}>Reload app</button>
       <button className="btn secondary" onClick={async () => { const payload = { error: this.state.err, view: this.props.diagnostics?.view, project: this.props.diagnostics?.projectName, shapes: this.props.diagnostics?.shapes, when: new Date().toISOString(), ua: navigator.userAgent }; try { await navigator.clipboard.writeText(JSON.stringify(payload, null, 2)); this.setState({ copied: true }); } catch { this.setState({ copied: true }); } }}>{this.state.copied ? '✓ Copied — paste anywhere to send it' : 'Copy Error + Project State'}</button></div>
-      <p className="muted small">Tip: export a .arch backup from Projects before reloading if a drawing matters.</p></div>;
+      <p className="muted small">Tip: export a .arch backup from Projects before reloading if a drawing matters.</p></div>; }
     return this.props.children;
   }
 }
@@ -166,6 +166,7 @@ export default function App(){
     if(!typing&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){ e.preventDefault(); if(project) persist(project).then(()=>notify('Saved locally ✓')); }
   }; window.addEventListener('keydown',h); return ()=>window.removeEventListener('keydown',h); });
 
+  const flushCurrent=useCallback(()=>{ const pj=projectRef.current; if(pj){ try{ const next=flushProjectNow(pj, projectsRef.current); projectsRef.current=next; }catch{} } },[]);
   const createProject=async(name:string)=>{ const p=newProject(name||'Untitled project'); ensureActivePage(p); const next=await saveProjectLocal(p,projects); setProjects(next); projectsRef.current=next; setProject(p); undoStack.current=[]; redoStack.current=[]; setShowNew(false); setView('draw'); notify(`Project “${p.name}” created. Draw something, then it autosaves.`); };
   const createSample=async(kind:SampleKind)=>{ const p=buildSample(kind); ensureActivePage(p); const next=await saveProjectLocal(p,projects); setProjects(next); projectsRef.current=next; setProject(p); undoStack.current=[]; redoStack.current=[]; setView(kind==='jury'? 'sheets':'draw'); notify(`Sample loaded: ${p.name} — pinch, toggle layers, export a PDF.`); };
   const createDemo=async()=>{ const p=buildDemoProject(); ensureActivePage(p); const next=await saveProjectLocal(p,projects); setProjects(next); projectsRef.current=next; setProject(p); undoStack.current=[]; redoStack.current=[]; setView('draw'); notify('Demo house loaded — explore Draw, Orthographic Lab and Sheets. Delete it anytime from Projects.'); };
@@ -194,7 +195,7 @@ export default function App(){
       case 'projects': return <Projects projects={projects} currentId={project?.id} open={openProject} remove={removeProject} create={()=>setShowNew(true)} importF={()=>fileRef.current?.click()} exportP={async(p:ArqoraProject)=>downloadBlob(await exportArch(p),`${p.name.replace(/\s+/g,'-')}.arch`)} notify={notify}
       exportPng={async(p:ArqoraProject)=>{ const b=await exportProjectPng(p); downloadBlob(b,`${p.name.replace(/\s+/g,'-')}.png`); }}
       exportPdfHtml={(p:ArqoraProject)=>downloadBlob(new Blob([buildPrintHtml(p)],{type:'text/html'}),`${p.name.replace(/\s+/g,'-')}-sheets.html`)}/>;
-      case 'trace': return project? <TraceStudio project={project} update={mutate} notify={notify} goDraw={()=>goView('draw')}/>:null;
+      case 'trace': return project? <TraceStudio project={project} update={mutate} notify={notify} goDraw={()=>goView('draw')} onCameraCapture={flushCurrent}/>:null;
       case 'learn': return <LearnStudio project={project} visited={visited} go={(v)=>goView(v as View)}/>;
       case 'draw': return project? <VectorStudio project={project} update={mutate} updateLive={updateLive} pushUndo={pushUndo} commitLive={commitLive} mode={mode} notify={notify} onOpenTrace={()=>goView('trace')} onUndo={undo} onRedo={redo} onLoadSample={()=>createSample('jury')} onLoadSampleKind={(k:string)=>createSample(k as SampleKind)} perfLight={perf.light} onPlaceOnSheet={()=>goView('sheets')}/>:null;
       case 'ortho': return project? <OrthoStudio project={project} update={mutate} notify={notify} goSheets={()=>goView('sheets')}/>:null;

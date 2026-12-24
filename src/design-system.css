@@ -411,3 +411,6 @@ button,.icon-btn{ min-height:44px; min-width:44px; }
 .more-drawer .nav-btn{text-align:left;justify-content:flex-start}
 .beginner-newhere{margin-top:8px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:8px 12px;box-shadow:0 10px 28px rgba(28,27,23,.14);text-align:center}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+/* v4.0 Chrome gesture lock: no pull-to-refresh / overscroll chaining on Android Chrome */
+html,body{overscroll-behavior:none}
+.draw-canvas,.canvas-wrap{touch-action:none}

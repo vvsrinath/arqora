@@ -25,6 +25,18 @@ export function getPerfSettings(): PerfSettings {
 export function setPerfMode(m: PerfMode) { try { localStorage.setItem('arqora:perf', JSON.stringify(m)); } catch {} }
 /** Downscale an image (File or HTMLImageElement src) to maxDim — keeps 2 GB phones fast & prevents huge memory spikes. Returns a data URL. */
 export async function downscaleImageFile(file: File, maxDim: number): Promise<string> {
+  // Low-RAM Chrome: decode+resize in the browser's image pipeline (createImageBitmap)
+  // instead of a full-res <img> decode — avoids multi-hundred-MB pixel buffers on 2-4 GB phones.
+  const lowMem = (()=>{ try{ const m=(navigator as any).deviceMemory; return typeof m==='number' ? m<=4 : false; }catch{ return false; } })();
+  if (lowMem && typeof createImageBitmap === 'function') {
+    try {
+      const bmp = await createImageBitmap(file, { resizeWidth: Math.max(256, Math.min(maxDim, 2048)), resizeQuality: 'high' } as any);
+      const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+      c.getContext('2d')!.drawImage(bmp, 0, 0);
+      bmp.close?.();
+      return c.toDataURL('image/jpeg', 0.88);
+    } catch { /* fall through to the <img> path */ }
+  }
   const url = URL.createObjectURL(file);
   try {
     const img = await loadImg(url);

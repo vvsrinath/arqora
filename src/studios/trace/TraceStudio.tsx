@@ -30,7 +30,7 @@ export function tracedRoomDims(shapes: {kind:string;name:string;points:{x:number
   }
   return out;
 }
-interface Props { project: ArqoraProject; update:(fn:(p:ArqoraProject)=>ArqoraProject,label?:string)=>void; notify:(m:string)=>void; goDraw?:()=>void; }
+interface Props { project: ArqoraProject; update:(fn:(p:ArqoraProject)=>ArqoraProject,label?:string)=>void; notify:(m:string)=>void; goDraw?:()=>void; onCameraCapture?:()=>void; }
 
 /** Shape naming for traces: legacy single-trace names, or per-page batch names. Pure + exported for tests. */
 export function traceShapeName(prefix: string | undefined, kind: 'line' | 'poche', i: number): string {
@@ -39,7 +39,7 @@ export function traceShapeName(prefix: string | undefined, kind: 'line' | 'poche
 }
 export interface BatchQueueItem { id: string; seq: number; fileName: string; img: HTMLImageElement; status: 'pending' | 'running' | 'done' | 'failed'; shapes: number; error?: string; }
 
-export default function TraceStudio({project, update, notify, goDraw}:Props){
+export default function TraceStudio({project, update, notify, goDraw, onCameraCapture}:Props){
   const tr=useT();
   const [img,setImg]=useState<HTMLImageElement|null>(null);
   const imgRef=useRef<HTMLImageElement|null>(null);
@@ -333,7 +333,7 @@ export default function TraceStudio({project, update, notify, goDraw}:Props){
           <input ref={fileRef} type="file" accept="image/*,.pdf,application/pdf" hidden onChange={e=>{const f=e.target.files?.[0]; if(f) loadFile(f); e.target.value='';}}/>
           <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={e=>{const f=e.target.files?.[0]; if(f) loadFile(f); e.target.value='';}}/>
           <button className="btn" onClick={()=>fileRef.current?.click()}>📷 Upload / gallery photo</button>
-          <button className="btn secondary" onClick={()=>camRef.current?.click()}>Camera capture</button>
+          <button className="btn secondary" onClick={()=>{ onCameraCapture?.(); camRef.current?.click(); }}>Camera capture</button>
           <span className="row" style={{marginLeft:8}}><label style={{margin:0}}>Stitch <select value={stitchAxis} onChange={e=>setStitchAxis(e.target.value as any)} style={{width:130,marginLeft:6}} aria-label="Stitch direction"><option value="h">Side by side →</option><option value="v">Top to bottom ↓</option></select></label>
           <input ref={stitchRef} type="file" accept="image/*" multiple hidden onChange={e=>{ const fs=Array.from(e.target.files||[]); if(fs.length) stitchImages(fs); e.target.value=''; }}/>
           <button className="btn small secondary" onClick={()=>stitchRef.current?.click()}>🧩 Stitch A1/A2 photos</button></span>
@@ -395,7 +395,7 @@ export default function TraceStudio({project, update, notify, goDraw}:Props){
           </div>}
           {quality && <div style={{position:'absolute',top:10,left:10,zIndex:6}}><span className={`chip ${quality.score>=75?'ok':quality.score>=50?'warn':'err'}`} style={{background:'rgba(255,255,255,0.92)'}}>Photo {quality.score}/100</span></div>}
           <div className="row wrap no-print" style={{position:'absolute',left:'50%',transform:'translateX(-50%)',bottom:10,zIndex:6,background:'rgba(255,255,255,0.92)',border:'1px solid #E7E1D5',borderRadius:999,padding:6,gap:6,boxShadow:'0 8px 24px rgba(0,0,0,0.14)'}} onPointerDown={e=>e.stopPropagation()}>
-            <button className="btn small secondary" onClick={()=>camRef.current?.click()}>📷 Retake</button>
+            <button className="btn small secondary" onClick={()=>{ onCameraCapture?.(); camRef.current?.click(); }}>📷 Retake</button>
             <button className="btn small btn-primary-cta" disabled={!!busy} onClick={autoScan}>✨ Auto Scan</button>
             <button className="btn small secondary" disabled={!img} onClick={()=>{ if(!img) return; const c2=autoPaperCorners(img); if(c2){ setCorners(c2); setCornersTouched(true); notify('Paper corners found automatically — drag to fine-tune.'); } else notify('Could not find 4 clear corners — drag them by hand.'); }}>Auto corners</button>
           </div>
