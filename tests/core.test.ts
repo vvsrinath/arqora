@@ -647,3 +647,44 @@ describe('v3.8 guided workflow + gestures',()=>{
     expect(p.units).toBe('mm'); expect(p.shapes).toEqual([]);
   });
 });
+
+import { examQuestions, examGrade } from '../src/studios/orthographic/OrthoStudio';
+import { distributeStarts, nudgeDelta } from '../src/studios/sheets/SheetsStudio';
+import { canvasSummary } from '../src/studios/vector/VectorStudio';
+describe('v3.9 exam mode + distribute + summary',()=>{
+  it('exam questions: 5 steps, projection-dependent top placement, valid correct indices',()=>{
+    const f=examQuestions('first'), th=examQuestions('third');
+    expect(f).toHaveLength(5); expect(th).toHaveLength(5);
+    expect(f.map(q=>q.step)).toEqual([1,2,3,4,5]);
+    expect(f[2].options[f[2].correct]).toMatch(/Below/);
+    expect(th[2].options[th[2].correct]).toMatch(/Above/);
+    for(const q of [...f,...th]){ expect(q.options.length).toBe(3); expect(q.correct).toBeGreaterThanOrEqual(0); expect(q.correct).toBeLessThan(3); expect(q.explain.length).toBeGreaterThan(10); }
+  });
+  it('exam grade bands mirror rubric',()=>{
+    expect(examGrade(95)).toBe('O (Outstanding)'); expect(examGrade(80)).toBe('A (Excellent)');
+    expect(examGrade(70)).toBe('B (Good)'); expect(examGrade(55)).toBe('D (Pass)'); expect(examGrade(20)).toBe('Needs improvement');
+  });
+  it('distribute centres evenly between first and last',()=>{
+    expect(distributeStarts([{start:0,size:100},{start:100,size:100},{start:300,size:100}])).toEqual([0,150,300]);
+    expect(distributeStarts([{start:0,size:50},{start:200,size:50}])).toEqual([0,200]); // 2 items unchanged
+    expect(distributeStarts([{start:10,size:10}])).toEqual([10]);
+    const four=distributeStarts([{start:0,size:100},{start:50,size:100},{start:120,size:100},{start:400,size:100}]);
+    const centers=four.map((st,i)=>st+50); expect(centers[1]-centers[0]).toBeCloseTo(centers[2]-centers[1]); expect(centers[3]-centers[2]).toBeCloseTo(centers[1]-centers[0]);
+  });
+  it('nudge: arrows 1mm, shift 10mm, other keys null',()=>{
+    expect(nudgeDelta('ArrowLeft',false)).toEqual({dx:-1,dy:0});
+    expect(nudgeDelta('ArrowDown',true)).toEqual({dx:0,dy:10});
+    expect(nudgeDelta('ArrowUp',true)).toEqual({dx:0,dy:-10});
+    expect(nudgeDelta('a',false)).toBeNull();
+  });
+  it('canvas summary groups walls/dims/labels and handles empty',()=>{
+    expect(canvasSummary([])).toMatch(/empty canvas/);
+    const sum=canvasSummary([
+      {kind:'polygon',name:'Wall 3000 mm long'},{kind:'polygon',name:'Wall (opening door 1)'},
+      {kind:'rect',name:'Room'},{kind:'line',name:'L1'},{kind:'line',name:'L2'},
+      {kind:'dimension',name:'D'},{kind:'angular',name:'A'},{kind:'text',name:'T'},{kind:'circle',name:'C'},
+    ] as any);
+    expect(sum).toContain('9 shapes'); expect(sum).toContain('2 walls'); expect(sum).toContain('1 closed shape');
+    expect(sum).toContain('2 dimensions'); expect(sum).toContain('2 lines'); expect(sum).toContain('1 label'); expect(sum).toContain('1 curve');
+  });
+});

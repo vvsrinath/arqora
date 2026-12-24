@@ -9,6 +9,9 @@
 - [x] 4-tab mobile bar (Home/Trace/Draw/Sheets) + More drawer; Next-Step pills (Trace→Draw→Sheets→Export)
 - [x] Touch: 2-finger undo / 3-finger redo, offset snap crosshair (45px), Snap/Angle/Light mode badges; live 'Saved locally • Xm ago' + 1-tap Backup .arch
 - [x] Smart defaults: New Sketch = A3 @1:100 in one tap (Advanced Setup collapsible); Sheets preflight auto-fixes (0.13mm lines, 2mm labels, north arrow, institution, overlaps, image DPI)
+- [x] Ortho Exam Mode: timed 5-question projection practice on the construction tutor, rubric-band grading, printable result slip
+- [x] Sheets: distribute placed images evenly (H/V) + arrow-key nudge (1mm, Shift 10mm)
+- [x] Draw canvas summary: sr-only aria-live plain-English summary + toggleable visible summary bar
 - [x] Trace: import, perspective, clean, centreline + filled, calibrate, compare
 - [x] Orthographic: first/third angle, aligned views, conflicts, ambiguity, extrude, iso fallback
 - [x] Sheets: A0-A4, title block, grayscale, preflight, print PDF, tiling

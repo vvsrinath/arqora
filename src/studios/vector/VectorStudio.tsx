@@ -70,6 +70,24 @@ export function cadPrompt(tool: string, draftCount: number, typed: string, joinF
   return m[tool] || 'Command: pick a tool, then click / drag';
 }
 /** Multi-finger tap gestures (Procreate-style): 2-finger tap = undo, 3+ finger tap = redo. */
+/** Plain-English canvas summary for screen readers + the status bar. Pure + exported for tests. */
+export function canvasSummary(shapes: { kind: string; name: string }[]): string {
+  if (!shapes.length) return 'Canvas summary: empty canvas — no shapes yet.';
+  const count=(pred:(s:{kind:string;name:string})=>boolean)=>shapes.filter(pred).length;
+  const groups: [string, number][] = [
+    ['walls', count(s=>s.name.startsWith('Wall'))],
+    ['closed shapes', count(s=>!s.name.startsWith('Wall') && (s.kind==='rect'||s.kind==='polygon'||s.kind==='hatch'))],
+    ['dimensions', count(s=>s.kind==='dimension'||s.kind==='angular')],
+    ['curves', count(s=>s.kind==='circle'||s.kind==='ellipse'||s.kind==='arc')],
+    ['lines', count(s=>s.kind==='line'||s.kind==='polyline'||s.kind==='path'||s.kind==='leader')],
+    ['labels', count(s=>s.kind==='text')],
+  ];
+  const counted=groups.reduce((a,[,n])=>a+n,0);
+  const other=shapes.length-counted;
+  if (other>0) groups.push(['other shapes', other]);
+  const parts=groups.filter(([,n])=>n>0).map(([label,n])=>`${n} ${n===1? label.replace(/s$/,'') : label}`);
+  return `Canvas summary: ${shapes.length} shapes — ${parts.join(', ')}.`;
+}
 export function fingerTapAction(count: number, dtMs: number): 'undo' | 'redo' | null {
   if (dtMs > 350 || count < 2) return null;
   return count >= 3 ? 'redo' : 'undo';
@@ -96,6 +114,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   const [angleLock,setAngleLock]=useState<'off'|'hv'|'45'>('off');
   const [typedDist,setTypedDist]=useState('');
   const [marquee,setMarquee]=useState<{x1:number;y1:number;x2:number;y2:number}|null>(null);
+  const [summaryOpen,setSummaryOpen]=useState(false);
   const [moreOpen,setMoreOpen]=useState(false);
   const [openGroup,setOpenGroup]=useState<string|null>(null);
   const TOOL_KEYS: Record<string,string> = {line:'L',rect:'R',circle:'C',ellipse:'O',polyline:'',pencil:'P',freehand:'',text:'T',dimension:'D',leader:'',hatch:'H',measure:'M',select:'V',node:'',pan:'',eraser:'X',fill:'',join:'',wall:'W',angledim:'',arc:''};
@@ -519,8 +538,11 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
             <div style={{display:'flex',height:8}}><span style={{width:segPx,background:'#1C1B17',display:'block'}}/><span style={{width:segPx,background:'#fff',border:'1px solid #1C1B17',display:'block'}}/></div>
             <div className="mono" style={{display:'flex',justifyContent:'space-between',fontSize:10,marginTop:3}}><span>0</span><span>{seg>=1000? (seg/1000)+' m' : seg+' mm'}</span><span>{seg>=1000? (2*seg/1000)+' m' : (2*seg)+' mm'}</span></div>
           </div>; })()}
+          <p className="sr-only" role="status" aria-live="polite">{canvasSummary(visibleShapes)}</p>
+          {summaryOpen && <div className="no-print" style={{position:'absolute',left:10,right:10,bottom:44,zIndex:6,background:'var(--surface)',border:'1px solid var(--border)',borderRadius:12,padding:'10px 14px',boxShadow:'0 12px 32px rgba(28,27,23,.16)'}} role="region" aria-label="Canvas summary">{canvasSummary(visibleShapes)}<span className="muted small"> · Live for screen readers as you draw.</span></div>}
           <div className="statusbar" style={{position:'absolute',left:0,right:0,bottom:0}} role="status" aria-label="Drawing status">
             <span style={{color:'#B4552D',fontWeight:700}}>{cadPrompt(tool,draftPts.length,typedDist,!!joinFirst,blockKind)}</span>
+            <button type="button" className="mode-badge" style={{cursor:'pointer'}} aria-pressed={summaryOpen} onClick={()=>setSummaryOpen(v=>!v)} title="Show a plain-English summary of everything on this canvas">📋 Summary</button>
             {(snap.endpoint||snap.midpoint||snap.center||snap.intersection||snap.perpendicular||snap.tangent||snap.grid>0) && <span className="mode-badge on" title="Snapping is active — points lock to endpoints, midpoints, centres, intersections and grid">◎ Snap ON</span>}
             {angleLock!=='off' && <span className="mode-badge accent" title="Angle lock is on — lines lock to horizontal/vertical or 45 degrees">∠ Angle lock {angleLock==='hv'?'H/V':'45°'}</span>}
             {perfLight && <span className="mode-badge accent" title="Light mode for 2 GB phones — trace shape caps and image sizes are reduced so the phone stays fast">⚡ Light mode</span>}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { ArqoraProject } from '../../core/model/types';
 import { uid, makeShape } from '../../core/model/types';
 import { useT } from '../../core/i18n';
@@ -7,6 +7,22 @@ import { frontViews, topViews, sideViews, bottomViews, rearViews, rightViews, va
 interface Props { project: ArqoraProject; update:(fn:(p:ArqoraProject)=>ArqoraProject)=>void; notify:(m:string)=>void; goSheets?:()=>void; }
 const WebGLView = React.lazy(()=>import('./WebGLView'));
 import ProjectionSymbol from '../../components/ProjectionSymbol';
+/** Exam questions aligned 1:1 with the 5 construction-tutor steps. Pure + exported for tests. */
+export interface ExamQuestion { step: number; question: string; options: string[]; correct: number; explain: string; }
+export function examQuestions(projection: 'first' | 'third'): ExamQuestion[] {
+  const first = projection === 'first';
+  return [
+    { step: 1, question: 'Step 1 — the bounding box. The overall extents of a solid are measured as are measured as…', options: ['Width × Height × Depth', 'Width × Width × Height', 'Depth × Depth × Height'], correct: 0, explain: 'The bounding box wraps the whole solid: width (x), height (z) and depth (y) extents.' },
+    { step: 2, question: 'Step 2 — the front view is the datum. It shows which pair of dimensions?', options: ['Width × Depth', 'Width × Height', 'Depth × Height'], correct: 1, explain: 'Front view = width (horizontal) × height (vertical). Depth goes into top/side views.' },
+    { step: 3, question: first ? 'Step 3 — FIRST-angle: the TOP view is placed…' : 'Step 3 — THIRD-angle: the TOP view is placed…', options: first ? ['Below the front view', 'Above the front view', 'Right of the front view'] : ['Above the front view', 'Below the front view', 'Right of the front view'], correct: 0, explain: first ? 'First-angle: the object sits between observer and plane, so the top view lands BELOW the front view.' : 'Third-angle: the plane sits between observer and object, so the top view lands ABOVE the front view.' },
+    { step: 4, question: 'Step 4 — depth transfers from the top view into the side view via…', options: ['A vertical projector', 'The front-view height', 'The 45° miter line'], correct: 2, explain: 'Depth is swung around the 45° miter line from the top view into the side view.' },
+    { step: 5, question: 'Step 5 — hidden lines. Edges behind nearer faces are drawn as…', options: ['Dashed grey lines', 'Omitted entirely, always', 'The thickest solid lines'], correct: 0, explain: 'Hidden edges stay visible to the reader as dashed lines — never solid, never silently dropped.' },
+  ];
+}
+/** Grade bands mirror the Jury rubric (ReviewStudio computeRubric). */
+export function examGrade(pct: number): string {
+  return pct >= 90 ? 'O (Outstanding)' : pct >= 80 ? 'A (Excellent)' : pct >= 70 ? 'B (Good)' : pct >= 60 ? 'C (Average)' : pct >= 50 ? 'D (Pass)' : 'Needs improvement';
+}
 function webglOK(){ try{ const c=document.createElement('canvas'); return !!(c.getContext('webgl2')||c.getContext('webgl')); }catch{ return false; } }
 
 function ViewSvg({title, rects, heightMm, projSymbol, edges}:{title:string; rects:{x:number;y:number;w:number;h:number;name:string;boxId:string}[]; heightMm:number; projSymbol:string; edges?:ProjEdge[]}){
@@ -46,6 +62,24 @@ export default function OrthoStudio({project, update, notify, goSheets}:Props){
   const [cutX,setCutX]=useState(1500);
   const [planCut,setPlanCut]=useState<number|null>(null); const [wallH,setWallH]=useState(3000);
   const [step,setStep]=useState(5);
+  // Exam Mode state
+  const [examOn,setExamOn]=useState(false); const [examFinished,setExamFinished]=useState(false);
+  const [examDur,setExamDur]=useState(10); const [examDeadline,setExamDeadline]=useState(0); const [examStart,setExamStart]=useState(0);
+  const [examQ,setExamQ]=useState(0); const [examSel,setExamSel]=useState<number|null>(null); const [examChecked,setExamChecked]=useState(false);
+  const [examAnswers,setExamAnswers]=useState<boolean[]>([]); const [examNow,setExamNow]=useState(()=>Date.now());
+  const examQs=useMemo(()=>examQuestions(project.projection),[project.projection]);
+  useEffect(()=>{ if(!examOn||examFinished) return; const iv=setInterval(()=>setNowSafe(),400); function setNowSafe(){ const n=Date.now(); setExamNow(n); if(n>=examDeadline){ finishExam(true); } } return ()=>clearInterval(iv); },[examOn,examFinished,examDeadline]); // eslint-disable-line react-hooks/exhaustive-deps
+  const examRemaining = examOn&&!examFinished? Math.max(0, Math.ceil((examDeadline-examNow)/1000)) : 0;
+  const examScore = examAnswers.filter(Boolean).length;
+  const examPct = examQs.length? Math.round(examScore/examQs.length*100) : 0;
+  const startExam=()=>{ const now=Date.now(); setExamOn(true); setExamFinished(false); setExamQ(0); setExamSel(null); setExamChecked(false); setExamAnswers([]); setExamStart(now); setExamNow(now); setExamDeadline(now+examDur*60*1000); setStep(1); setTab('views'); notify(`Exam Mode started: ${examDur} minutes, ${project.projection}-angle, 5 questions. Good luck — no peeking at step 5!`); };
+  const finishExam=(timedOut:boolean)=>{ setExamFinished(true); setStep(5); const sc=examAnswers.filter(Boolean).length; notify(timedOut? `Time’s up! Exam finished: ${sc}/${examQs.length} (${examGrade(examQs.length?Math.round(sc/examQs.length*100):0)}).` : `Exam finished: ${sc}/${examQs.length} (${examGrade(examQs.length?Math.round(sc/examQs.length*100):0)}). See your result slip below.`); };
+  const checkExam=()=>{ if(examSel===null||examChecked) return; const q=examQs[examQ]!; setExamAnswers(a=>[...a, examSel===q.correct]); setExamChecked(true); };
+  const nextExam=()=>{ if(examQ>=examQs.length-1){ finishExam(false); return; } const nq=examQ+1; setExamQ(nq); setExamSel(null); setExamChecked(false); setStep(nq+1); };
+  const exitExam=()=>{ setExamOn(false); setExamFinished(false); setStep(5); };
+  const printExamSlip=()=>{ const rows=examQs.map((q,i)=>{ const a=examAnswers[i]; return `<tr><td>${i+1}. ${q.question.replace(/^Step \d — /, '')}</td><td>${a===undefined?'Not answered':a?'✓ Correct':'✗ Wrong — '+q.options[q.correct]}</td></tr>`; }).join('');
+    const html=`<!doctype html><html><head><meta charset="utf-8"><title>ARQORA Exam Result</title><style>body{font-family:system-ui;max-width:180mm;margin:12mm auto}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:6px}h1{color:#0f766e}</style></head><body><h1>Orthographic Exam Result — ${project.name}</h1><p>Student: ${project.student.fullName||'-'} · Register: ${project.student.registerNo||'-'} · Projection: ${project.projection}-angle · Date: ${new Date().toLocaleString()}</p><p><strong>Score: ${examScore}/${examQs.length} (${examPct}%) — ${examGrade(examPct)}</strong></p><table><tr><th>Question</th><th>Result</th></tr>${rows}</table><p>ARQORA · Practice again anytime in Orthographic Lab → Exam Mode.</p></body></html>`;
+    const b=new Blob([html],{type:'text/html'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='arqora-exam-result.html'; a.click(); notify('Result slip downloaded — print it or hand it in with your practice sheet.'); };
   const [manual,setManual]=useState<{frontH:string;sideH:string;frontW:string;topW:string;depthD:string;topD:string}>({frontH:'',sideH:'',frontW:'',topW:'',depthD:'',topD:''});
   const [ext,setExt]=useState({fw:3000,fh:3000,tw:3000,td:2000});
   const issues=useMemo(()=> validateBoxes(project.orthoBoxes, {
@@ -117,10 +151,28 @@ export default function OrthoStudio({project, update, notify, goSheets}:Props){
 
     {tab==='views' && <div className="card" style={{marginBottom:14}}>
       <div className="row wrap"><strong>🎓 Exam construction tutor</strong><span className="chip">Step {step} of 5</span>
-        <button className="btn small secondary" onClick={()=>setStep(s2=>Math.max(1,s2-1))} disabled={step<=1}>‹ Prev step</button>
-        <input type="range" min={1} max={5} step={1} value={step} onChange={e=>setStep(+e.target.value)} aria-label="Construction step" style={{flex:1,minWidth:160}}/>
-        <button className="btn small secondary" onClick={()=>setStep(s2=>Math.min(5,s2+1))} disabled={step>=5}>Next step ›</button>
-        <button className="btn small secondary" onClick={()=>setStep(5)}>Show all (answer)</button></div>
+        <button className="btn small secondary" onClick={()=>setStep(s2=>Math.max(1,s2-1))} disabled={step<=1||examOn&&!examFinished}>‹ Prev step</button>
+        <input type="range" min={1} max={5} step={1} value={step} onChange={e=>setStep(+e.target.value)} aria-label="Construction step" style={{flex:1,minWidth:160}} disabled={examOn&&!examFinished}/>
+        <button className="btn small secondary" onClick={()=>setStep(s2=>Math.min(5,s2+1))} disabled={step>=5||examOn&&!examFinished}>Next step ›</button>
+        <button className="btn small secondary" onClick={()=>setStep(5)} disabled={examOn&&!examFinished}>Show all (answer)</button>
+        {!examOn && <><label style={{margin:0}}>Exam time<select aria-label="Exam duration minutes" value={examDur} onChange={e=>setExamDur(+e.target.value)} style={{width:86,marginLeft:6}}>{[5,10,15,30].map(m=><option key={m} value={m}>{m} min</option>)}</select></label><button className="btn small btn-primary-cta" onClick={startExam}>⏱ Start Exam Mode</button></>}
+      </div>
+      {examOn && !examFinished && <div className="panel" style={{marginTop:10,borderColor:'var(--accent)'}} role="region" aria-label="Exam in progress">
+        <div className="row wrap"><strong>Exam Mode — {project.projection}-angle</strong><span className={`chip mono ${examRemaining<60?'err':''}`} aria-live="polite">⏱ {Math.floor(examRemaining/60)}:{String(examRemaining%60).padStart(2,'0')} left</span><span className="chip">Question {examQ+1} of {examQs.length} · Score {examScore}</span><span className="spacer"/><button className="btn small secondary" onClick={()=>finishExam(false)}>Finish now</button></div>
+        <p style={{marginTop:10}}><strong>{examQs[examQ]!.question}</strong></p>
+        <div style={{display:'flex',flexDirection:'column',gap:6}} role="radiogroup" aria-label="Answer options">
+          {examQs[examQ]!.options.map((op,i)=>{ const isCorrect=i===examQs[examQ]!.correct; const isPicked=i===examSel; return <button key={i} role="radio" aria-checked={isPicked} className={`btn small ${examChecked? (isCorrect?'':isPicked?'danger':'secondary') : isPicked?'':'secondary'}`} style={{textAlign:'left',justifyContent:'flex-start'}} disabled={examChecked} onClick={()=>setExamSel(i)}>{String.fromCharCode(65+i)}. {op}{examChecked&&isCorrect?' ✓':''}{examChecked&&isPicked&&!isCorrect?' ✗':''}</button>; })}
+        </div>
+        {examChecked
+          ? <><p style={{marginTop:10}}>{examSel===examQs[examQ]!.correct? '✓ Correct — +1 point. ' : '✗ Not quite. '}{examQs[examQ]!.explain}</p><button className="btn btn-primary-cta" onClick={nextExam}>{examQ>=examQs.length-1?'Finish exam →':'Next question →'}</button></>
+          : <button className="btn btn-primary-cta" style={{marginTop:10}} disabled={examSel===null} onClick={checkExam}>Check answer</button>}
+        <p className="muted small" style={{marginTop:8}}>The views below reveal step-by-step as you advance — exactly like your exam paper. The slider is locked until you finish.</p>
+      </div>}
+      {examOn && examFinished && <div className="panel" style={{marginTop:10,borderColor:'var(--ok)'}} role="region" aria-label="Exam result">
+        <div className="row wrap"><strong>🏁 Exam result: {examScore}/{examQs.length} ({examPct}%) — {examGrade(examPct)}</strong><span className="chip mono">Time used {Math.max(0,Math.round((examNow-examStart)/1000))}s of {examDur} min</span><span className="spacer"/><button className="btn small" onClick={printExamSlip}>🖨 Print result slip</button><button className="btn small secondary" onClick={startExam}>↻ Retake</button><button className="btn small secondary" onClick={exitExam}>Exit Exam Mode</button></div>
+        <div style={{marginTop:8}}>{examQs.map((q,i)=>{ const a=examAnswers[i]; return <p key={i} className="small" style={{margin:'4px 0'}}>{a===undefined?'○':a?'✓':'✗'} <strong>Q{i+1}.</strong> {q.question} — <span className="muted">{a===undefined?'not answered':a?'correct':'correct answer: '+q.options[q.correct]!.split('—')[0]}</span></p>; })}</div>
+        <p className="muted small">Grades mirror the Jury rubric bands (O ≥90 · A ≥80 · B ≥70 · C ≥60 · D ≥50). The full 5-step answer is now revealed below — study the misses, then retake.</p>
+      </div>}
       <p className="muted small" style={{marginTop:8}}>{['1 · Bounding box — mark the overall width × height × depth extents in every view. Nothing else yet.', '2 · Front view — project width & height first; this is your datum view.', '3 · Top view — transfer the width down from the front view (vertical projectors).', '4 · 45° miter transfer — depth goes from top view, around the 45° miter line, into the side view.', '5 · Hidden lines — dashed: edges behind nearer faces. The finished answer.'][step-1]!}</p>
       <div className="row wrap" aria-hidden>{[1,2,3,4,5].map(n=><span key={n} className={`chip ${step>=n?'ok':''}`}>{n}</span>)}</div>
     </div>}

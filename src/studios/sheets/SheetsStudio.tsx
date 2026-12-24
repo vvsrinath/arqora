@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ArqoraProject, Institution, Shape, PlacedImage } from '../../core/model/types';
 import { SHEET_SIZES, uid } from '../../core/model/types';
 import { shapeToSvg, shapesToSvg } from '../../core/geometry/svg';
@@ -20,6 +20,26 @@ export function sheetShapes(project: ArqoraProject, pageId: string): Shape[] {
 export function trueScaleViewBox(b:{x1:number;y1:number;x2:number;y2:number}, pageW:number, pageH:number, den:number){
   const wW=pageW*den, wH=pageH*den; const cx=(b.x1+b.x2)/2, cy=(b.y1+b.y2)/2;
   return `${cx-wW/2} ${cy-wH/2} ${wW} ${wH}`;
+}
+/** Evenly distribute items along one axis: centres spaced evenly between first and last centre.
+ *  Input must be sorted by start; returns new starts in the same order. Pure + exported for tests. */
+export function distributeStarts(items: { start: number; size: number }[]): number[] {
+  if (items.length < 2) return items.map(x => x.start);
+  const c0 = items[0]!.start + items[0]!.size / 2;
+  const cN = items[items.length - 1]!.start + items[items.length - 1]!.size / 2;
+  const step = (cN - c0) / (items.length - 1);
+  return items.map((x, i) => c0 + i * step - x.size / 2);
+}
+/** Keyboard nudge: arrows move 1 mm, Shift = 10 mm. Pure + exported for tests. */
+export function nudgeDelta(key: string, shift: boolean): { dx: number; dy: number } | null {
+  const d = shift ? 10 : 1;
+  switch (key) {
+    case 'ArrowLeft': return { dx: -d, dy: 0 };
+    case 'ArrowRight': return { dx: d, dy: 0 };
+    case 'ArrowUp': return { dx: 0, dy: -d };
+    case 'ArrowDown': return { dx: 0, dy: d };
+    default: return null;
+  }
 }
 export function parseScaleDen(scale:string): number { const m=/1\s*:\s*(\d+)/.exec(scale||''); return m? Math.max(1,parseInt(m[1]!,10)):50; }
 export function snapToGuides(value: number, targets: number[], tol = 6): { value: number; guide?: number } {
@@ -89,6 +109,9 @@ export default function SheetsStudio({project, institutions, update, notify, goC
   const [tiled,setTiled]=useState(false);
   const [scaleMode,setScaleMode]=useState<'auto'|'true'>('auto');
   const [selImg,setSelImg]=useState<string|null>(null);
+  const [multiSel,setMultiSel]=useState<string[]>([]);
+  // Arrow-key nudge for the selected placed image (1 mm, Shift = 10 mm)
+  useEffect(()=>{ const h=(e:KeyboardEvent)=>{ if(!selImg) return; const tag=(e.target as HTMLElement)?.tagName; if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT') return; const d=nudgeDelta(e.key,e.shiftKey); if(!d) return; e.preventDefault(); update(p=>({...p,images:p.images.map(x=>x.id===selImg?{...x,xMm:x.xMm+d.dx,yMm:x.yMm+d.dy}:x)})); }; window.addEventListener('keydown',h); return ()=>window.removeEventListener('keydown',h); },[selImg,update]);
   const [dragPrev,setDragPrev]=useState<{id:string;xMm:number;yMm:number;wMm?:number;hMm?:number;rotDeg?:number}|null>(null);
   const [guides,setGuides]=useState<{v?:number;h?:number}|null>(null);
   const dragRef=useRef<{id:string;mode?:string;handle?:string;startX:number;startY:number;origX:number;origY:number;origW:number;origH:number;origRot:number;startAng:number;cx:number;cy:number}|null>(null);
@@ -162,6 +185,16 @@ export default function SheetsStudio({project, institutions, update, notify, goC
   const dupPage=()=>{ const np={...page,id:uid(),name:page.name+' copy'}; update(p=>({...p,pages:[...p.pages,np],activePageId:np.id})); };
   const delPage=()=>{ if(project.pages.length<=1) return notify('Keep at least one sheet.'); update(p=>{ const pages=p.pages.filter(x=>x.id!==page.id); return {...p,pages,activePageId:pages[0]!.id}; }); };
 
+  const distributeImages=(axis:'x'|'y')=>{
+    const sel=project.images.filter(i=>multiSel.includes(i.id));
+    if(sel.length<3) return notify('Tick at least 3 images to distribute them evenly.');
+    const key=axis==='x'?'xMm':'yMm'; const sizeKey=axis==='x'?'wMm':'hMm';
+    const sorted=[...sel].sort((a,b)=>(a as any)[key]-(b as any)[key]);
+    const starts=distributeStarts(sorted.map(i=>({start:(i as any)[key],size:(i as any)[sizeKey]})));
+    const pos=new Map(sorted.map((im,idx)=>[im.id,starts[idx]!]));
+    update(p=>({...p,images:p.images.map(im=>pos.has(im.id)?{...im,[key]:pos.get(im.id)!}:im)}));
+    notify(`Distributed ${sel.length} images evenly ${axis==='x'?'horizontally':'vertically'} (centres equally spaced). Undo in Draw/Home if needed.`);
+  };
   const knockout = async (img: PlacedImage) => {
     try {
       const im = await loadImg(img.dataUrl);
@@ -314,6 +347,7 @@ export default function SheetsStudio({project, institutions, update, notify, goC
         {selImage && (() => { const img = selImage; const setImg = (patch: any) => update(p => ({ ...p, images: p.images.map(x => x.id === img.id ? { ...x, ...patch } : x) })); const cr = img.crop || { l: 0, t: 0, r: 0, b: 0 };
           return <div className="panel" role="region" aria-label="Selected image properties" style={{ borderColor: 'var(--accent)' }}>
             <div className="row"><strong className="small">🖼 {img.name}</strong><span className="spacer" /><button className="icon-btn small" onClick={() => setSelImg(null)} aria-label="Close image properties">✕</button></div>
+            <p className="muted small" style={{marginTop:6}}>⌨ Arrow keys nudge this image 1 mm · Shift + arrows = 10 mm</p>
             <label style={{ marginTop: 8 }}>Opacity ({Math.round(img.opacity * 100)}%)<input type="range" min={0.1} max={1} step={0.05} value={img.opacity} onChange={e => setImg({ opacity: +e.target.value })} /></label>
             <div className="grid2" style={{ gap: 8 }}>
               <div><label>Blend</label><select value={img.blendMode || 'normal'} onChange={e => setImg({ blendMode: e.target.value })}><option value="normal">Normal</option><option value="multiply">Multiply</option><option value="overlay">Overlay</option></select></div>
@@ -353,8 +387,13 @@ export default function SheetsStudio({project, institutions, update, notify, goC
 
         <div className="panel" id="sheets-placed">
           <h4>{tr('sheets.placed')}</h4>
+          {project.images.filter(i => i.pageId === page.id).length >= 3 && <div className="row wrap" style={{marginBottom:8}} role="group" aria-label="Distribute selected images">
+            <span className="muted small">Distribute (tick 3+ images):</span>
+            <button className="btn small secondary" disabled={multiSel.length<3} title={multiSel.length<3?'Tick at least 3 images below first':''} onClick={()=>distributeImages('x')}>↔ Even horizontally</button>
+            <button className="btn small secondary" disabled={multiSel.length<3} title={multiSel.length<3?'Tick at least 3 images below first':''} onClick={()=>distributeImages('y')}>↕ Even vertically</button>
+          </div>}
           {project.images.filter(i => i.pageId === page.id).length === 0 ? <p className="muted">None yet — tap “＋ Place image” above, then drag it on the sheet.</p> : project.images.filter(i => i.pageId === page.id).map(img => (
-            <div key={img.id} className="row wrap" style={{ marginBottom: 8, opacity: selImg === img.id ? 1 : undefined }}><button className="btn small secondary" style={{ flex: 1, textAlign: 'left' }} onClick={() => setSelImg(img.id)}>{img.name}</button><span className="chip mono">{img.wMm.toFixed(0)}×{img.hMm.toFixed(0)}</span>
+            <div key={img.id} className="row wrap" style={{ marginBottom: 8, opacity: selImg === img.id ? 1 : undefined }}><input type="checkbox" style={{width:'auto',minHeight:44}} aria-label={`Tick ${img.name} for distributing`} checked={multiSel.includes(img.id)} onChange={e=>setMultiSel(prev=>e.target.checked?[...prev,img.id]:prev.filter(x=>x!==img.id))}/><button className="btn small secondary" style={{ flex: 1, textAlign: 'left' }} onClick={() => setSelImg(img.id)}>{img.name}</button><span className="chip mono">{img.wMm.toFixed(0)}×{img.hMm.toFixed(0)}</span>
               <button className="btn small secondary" onClick={() => update(p => ({ ...p, images: p.images.map(x => x.id === img.id ? { ...x, xMm: page.marginMm } : x) }))} title="Align left to margin">⤒</button>
               <button className="btn small secondary" onClick={() => update(p => ({ ...p, images: p.images.map(x => x.id === img.id ? { ...x, xMm: Math.max(page.marginMm, (page.widthMm - img.wMm) / 2) } : x) }))} title="Centre horizontally">Centre</button>
               <button className="btn small secondary" onClick={() => update(p => ({ ...p, images: p.images.map(x => x.id === img.id ? { ...x, xMm: Math.max(page.marginMm, page.widthMm - page.marginMm - img.wMm) } : x) }))} title="Align right to margin">⤓</button></div>))}
