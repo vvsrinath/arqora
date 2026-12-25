@@ -39,7 +39,7 @@ test('create project -> draw line -> export .arch', async ({ page }) => {
   const box = await page.locator('.canvas-wrap svg').boundingBox();
   if (!box) throw new Error('canvas svg not found');
   await page.mouse.click(box.x + box.width * 0.22, box.y + box.height * 0.30);
-  await page.mouse.click(box.x + box.width * 0.40, box.y + box.height * 0.48);
+  await page.mouse.click(box.x + box.width * 0.36, box.y + box.height * 0.44);
   await expect.poll(() => shapesCount(page), { timeout: 15000 }).toBeGreaterThanOrEqual(1);
 
   // Export .arch via the header Export menu

@@ -214,7 +214,6 @@ export default function App(){
   return <LangProvider key={uiLang} initial={uiLang} onChange={(l)=>{ setUiLang(l); persistLang(l); }}><div className="shell">
     <a className="skip-link" href="#main-content">Skip to main content</a><aside className="sidebar no-print" aria-label="Primary">
       <div className="brand">ARQORA<small>From Hand Sketch to Architectural Reality</small></div>
-      <button className="btn small secondary" onClick={()=>setPaletteOpen(true)} style={{marginBottom:8}}>🔍 Command palette <span className="kbd">Ctrl K</span></button>
       {NAV.filter(n=>['home','projects','trace','draw','ortho','sheets'].includes(n.id)).map(n=> mode==='beginner' && ['ortho','utilities','review'].includes(n.id)? null :
         <button key={n.id} className={`nav-btn ${view===n.id?'active':''}`} onClick={()=>goView(n.id)} aria-current={view===n.id?'page':undefined}><span aria-hidden>{n.icon}</span>{tt('nav.'+n.id)}</button>)}
       <div className="nav-kit-label" aria-hidden>Studio Kit</div>
@@ -224,7 +223,6 @@ export default function App(){
       {project && <div style={{marginTop:'auto',borderTop:'1px solid var(--border)',paddingTop:10}} className="small muted">
         <div><strong style={{color:'var(--text)'}}>{project.name}</strong></div>
         <div>{project.shapes.length} shapes · r{project.revision} · <span style={{color: saveState==='saved'?'var(--ok)':saveState==='saving'?'var(--warn)':'var(--danger)'}}>{saveState==='saved'?'● '+tt('common.savedLocally'):saveState==='saving'?'● '+tt('common.saving'):'● Save error'}</span></div>
-        <div className="row" style={{marginTop:6}}><button className="icon-btn small" onClick={undo} title="Undo Ctrl+Z">↩ {tt('common.undo')}</button><button className="icon-btn small" onClick={redo} title="Redo">↪ {tt('common.redo')}</button></div>
       </div>}
     </aside>
 
@@ -232,11 +230,9 @@ export default function App(){
       <div className="row wrap no-print app-header" style={{marginBottom:12}}>
         <strong style={{fontSize:'1.05rem',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',maxWidth:340}}>{project? `${project.name} › `:''}{tt('nav.'+view)}</strong>{project && <span className="chip mono" title="Autosave status on this device — ARQORA stores everything locally (IndexedDB/OPFS), no account, no cloud">{saveState==='saved'?(lastSavedAt?`Saved locally • ${relSaved(lastSavedAt,nowTick)}`:'Saved locally ✓'):saveState==='saving'?'Saving…':'Save error — storage full?'}</span>}
         {project && backupDue && projects.length>0 && <button className="btn small secondary" onClick={exportCurrent} title="Download a .arch backup of this project — the safest copy, kept outside the browser">⬇ Backup .arch</button>}
-        <span className="chip">{friendlyTitleForMode(mode)} mode</span>
         {project && <span className="chip mono mobile-scale-badge" title="Drawing scale">{project.scale}</span>}
-        <span className={`chip ${online?'':'err'}`} title={online?'You are online — ARQORA still works fully offline':'Offline — everything still works, saved on this device'}>{online?'● Online':'● Offline ready'}</span>
         <span className="spacer"/>
-        {project && <><button className="btn small secondary" onClick={undo}>↩ {tt('common.undo')}</button><button className="btn small secondary" onClick={redo}>↪ {tt('common.redo')}</button><button className="btn small secondary" onClick={()=>project&&persist(project).then(()=>notify('Saved ✓'))} >{tt('common.save')}</button><span style={{position:'relative',display:'inline-block'}}><button className="btn small btn-primary-cta" onClick={()=>setExportOpen(v=>!v)} aria-haspopup="menu" aria-expanded={exportOpen}>Export ▾</button>
+        {project && <><span style={{position:'relative',display:'inline-block'}}><button className="btn small btn-primary-cta" onClick={()=>setExportOpen(v=>!v)} aria-haspopup="menu" aria-expanded={exportOpen}>Export ▾</button>
         {exportOpen && <span role="menu" style={{position:'absolute',right:0,top:'calc(100% + 6px)',zIndex:80,background:'var(--surface)',border:'1px solid var(--border)',borderRadius:12,padding:8,display:'flex',flexDirection:'column',gap:6,minWidth:230,boxShadow:'0 16px 40px rgba(0,0,0,0.16)'}} onMouseLeave={()=>setExportOpen(false)}>
           <button className="btn small secondary" onClick={()=>{ exportCurrent(); setExportOpen(false); }}>⬇ .arch project file</button>
           <button className="btn small secondary" onClick={exportCurrentPdf}>⬇ PDF (direct, this sheet)</button>
@@ -267,7 +263,7 @@ export default function App(){
         <div className="row wrap"><button className="btn small" disabled={!project} onClick={exportCurrent}>Export .arch backup now</button><button className="btn small secondary" disabled={!project} onClick={()=>project&&persist(project).then(()=>notify('Retry save done — check the Saved chip.'))}>Retry save</button></div>
       </div>}
       <StudioErrorBoundary resetKey={view+ (project?.id||'')} diagnostics={{view, projectName: project?.name, shapes: project?.shapes.length}}><React.Suspense fallback={<div className="card"><div className="skeleton" aria-label="Loading…"/><p className="muted" style={{marginTop:10}}>Opening… this loads only what you tapped, so the phone stays fast.</p></div>}>{renderView()}</React.Suspense></StudioErrorBoundary>
-      <footer className="muted small no-print" style={{marginTop:28,textAlign:'center'}}>ARQORA 4.0.0 · © 2026 Srinath Vatchavari Venkateshan — All rights reserved · Created & developed by Srinath Vatchavari Venkateshan · Offline-first PWA · Projects stored locally — export .arch backups regularly.</footer>
+      <footer className="muted small no-print" style={{marginTop:28,textAlign:'center'}}>ARQORA 4.1.0 · © 2026 Srinath Vatchavari Venkateshan — All rights reserved · Created & developed by Srinath Vatchavari Venkateshan · Offline-first PWA · Projects stored locally — export .arch backups regularly.</footer>
     </main>
 
     <nav className="bottom-nav no-print" aria-label="Mobile navigation">
@@ -323,7 +319,7 @@ export default function App(){
       <button className="btn" style={{marginTop:14}} onClick={()=>setShowShortcuts(false)}>Close</button>
     </div></div>}
 
-{!installed && !installDismissed && <div className="install-banner no-print" role="region" aria-label="Install ARQORA">
+{view==='home' && !installed && !installDismissed && <div className="install-banner no-print" role="region" aria-label="Install ARQORA">
       <div style={{flex:1}}><strong>Install ARQORA like a real app</strong><div className="muted small">Full-screen, home-screen icon, works offline. Still 100% on-device — no account.</div></div>
       <button className="btn small" onClick={doInstall}>Install ARQORA</button>
       <button className="btn small secondary" onClick={dismissInstall}>Later</button>
@@ -573,10 +569,13 @@ function Home({projects,project,open,create,demo,onSample,backup,go,mode,canInst
     </div>}
     {mode==='beginner' && <div className="card" style={{marginBottom:16}}><button className="btn" onClick={()=>go('learn' as View)}>{t('home.learnCta')}</button> <span className="muted"> No hard words. Tap a lesson and follow along.</span></div>}
     {false && <div className="card" style={{marginBottom:16}}><h3>Beginner path (5 minutes)</h3><ol style={{lineHeight:1.8}}><li>Create a project above.</li><li>Go to <strong>Trace</strong>, upload a photo, drag the 4 corners, Clean → Generate vectors.</li><li>Open <strong>Draw</strong> to tidy lines.</li><li>Go to <strong>Sheets</strong>, check preflight, print to PDF.</li></ol></div>}
-    <div className="grid3">
-      {[{v:'trace' as View,t:'Trace',d:'Photo → perspective → clean → editable SVG (centreline or poché).'},{v:'ortho' as View,t:'Orthographic Lab',d:'First/third-angle views, conflict & ambiguity checks, 2D↔3D extrusion.'},{v:'draw' as View,t:'Draw (Vector Studio)',d:'Layers, snapping, line weights, hatches, node editing.'},{v:'sheets' as View,t:'Sheets',d:'A0–A4 publisher, title blocks, preflight, grayscale, tiling, print PDF.'},{v:'campus' as View,t:'Campus',d:'Institution + student + subject profiles that auto-fill title blocks.'},{v:'portfolio' as View,t:'Arch Profile (Portfolio)',d:'Best works gallery, auto skills, achievements — jury & placement ready.'},{v:'utilities' as View,t:'Utilities',d:'Scale, area, FSI, stairs, ramps, sun & wind.'}].map(c=>(
-        <button key={c.v} className="card" style={{textAlign:'left',cursor:'pointer'}} onClick={()=>go(c.v)}><h3 style={{marginTop:0}}>{c.t}</h3><p className="muted">{c.d}</p><span className="muted small">Open →</span></button>))}
-    </div>
+    <details style={{marginTop:16}}>
+      <summary style={{cursor:'pointer',fontWeight:700}}>Browse all studios</summary>
+      <div className="grid3" style={{marginTop:12}}>
+        {[{v:'trace' as View,t:'Trace',d:'Photo → perspective → clean → editable SVG (centreline or poché).'},{v:'ortho' as View,t:'Orthographic Lab',d:'First/third-angle views, conflict & ambiguity checks, 2D↔3D extrusion.'},{v:'draw' as View,t:'Draw (Vector Studio)',d:'Layers, snapping, line weights, hatches, node editing.'},{v:'sheets' as View,t:'Sheets',d:'A0–A4 publisher, title blocks, preflight, grayscale, tiling, print PDF.'},{v:'campus' as View,t:'Campus',d:'Institution + student + subject profiles that auto-fill title blocks.'},{v:'portfolio' as View,t:'Arch Profile (Portfolio)',d:'Best works gallery, auto skills, achievements — jury & placement ready.'},{v:'utilities' as View,t:'Utilities',d:'Scale, area, FSI, stairs, ramps, sun & wind.'}].map(c=>(
+          <button key={c.v} className="card" style={{textAlign:'left',cursor:'pointer'}} onClick={()=>go(c.v)}><h3 style={{marginTop:0}}>{c.t}</h3><p className="muted">{c.d}</p><span className="muted small">Open →</span></button>))}
+      </div>
+    </details>
 
     <div className="card" style={{marginTop:16}} id="install-arqora">
       <h2 style={{marginTop:0}}>{installed? '✓ ARQORA is installed on this device' : 'Install ARQORA like a real app — free, offline, no account'}</h2>

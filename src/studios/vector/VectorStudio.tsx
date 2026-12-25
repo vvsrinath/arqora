@@ -523,7 +523,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
       </div>
       {onPlaceOnSheet && <div className="mode-toggle next-step-pill no-print" role="group" aria-label="Draft or Sheet mode"><button className="active" aria-pressed={true}>Draft</button><button aria-pressed={false} onClick={()=>onPlaceOnSheet()} title="Place on Sheet — layout, title block, print">Sheet →</button></div>}
           {mode==='beginner' && <div className="beginner-dock no-print" role="status"><div className="row wrap" aria-label="Quick tools for beginners">
-        {([['pencil','✏️ Pencil'],['eraser','⌫ Eraser'],['line','╱ Line'],['rect','▭ Rectangle'],['circle','○ Circle'],['ellipse','⬯ Ellipse'],['wall','🧱 Wall'],['text','T Text'],['measure','📏 Measure']] as [Tool,string][]).map(([tid,lab])=><button key={tid} className={`icon-btn ${tool===tid?'active':''}`} style={{minHeight:56,fontSize:15}} onClick={()=>setTool(tid)}>{lab}</button>)}
+        {([['pencil','✏️ Pencil'],['eraser','⌫ Eraser'],['line','╱ Line'],['rect','▭ Rectangle'],['circle','○ Circle'],['wall','🧱 Wall'],['text','T Text']] as [Tool,string][]).map(([tid,lab])=><button key={tid} className={`icon-btn ${tool===tid?'active':''}`} style={{minHeight:56,fontSize:15}} onClick={()=>setTool(tid)}>{lab}</button>)}
         <button className="icon-btn" style={{minHeight:56,fontSize:15}} onClick={()=>{ setInspectorOpen(true); setTimeout(()=>document.getElementById('block-library')?.scrollIntoView({behavior:'smooth',block:'start'}),60); }}>▦ Blocks</button>
         <button className="btn secondary" style={{minHeight:56}} onClick={onUndo}>↩ Undo</button>
         <button className="btn secondary" style={{minHeight:56}} onClick={onOpenTrace}>📷 Trace a photo</button>

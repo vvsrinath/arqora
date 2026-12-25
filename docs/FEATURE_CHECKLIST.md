@@ -14,6 +14,8 @@
 - [x] Draw canvas summary: sr-only aria-live plain-English summary + toggleable visible summary bar
 - [x] Trace batch scan queue: multi-photo queue, sequential auto-scan, per-page Trace pN naming, cancel/clear
 - [x] QR class preset: scannable QR of the ?preset= link in Campus + printable QR card
+- [x] 4.1 simplification (audited screen-by-screen): beginner mode is the fresh-install default (mobile strip auto-hides, big-tool dock), header trimmed to Saved/Scale/Backup/Export, duplicate Undo/Redo/Save + palette buttons removed, install banner Home-only, More sheet removed (controls relocated to Canvas settings), inspector actions collapsed behind 'More actions', Block Library collapsible, status bar single-line with verbose stats hidden on smaller widths, flyouts no longer auto-close on mouse-leave (outside-tap closes), Sheets inspector self-scrolls, Campus gallery + Utilities calculators 1-12 collapsed behind closed sections
+- [x] Bug found by E2E + audit: auto-fade fade target restricted to the SVG itself (overlay buttons were losing clicks); redraw of hybrid raster after view settles post-fit
 - [x] v4.0 studio-grade refactor: Draft/Sheet modes + 2D/3D toggle, 5-slot dock, Butter Paper layers + underlay, Rapidograph nib presets, 4 mood themes, Studio Kit grouping, 4-item mobile nav (Home/Studio/3D Check/Kit)
 - [x] Hybrid canvas+SVG renderer past 600 shapes; true-vector Direct PDF (pdf-lib primitives, canvas fallback); storage.persist + camera flush; createImageBitmap low-RAM decode; overscroll/gesture lock; SW chunk-recovery boundary
 - [x] Trace: import, perspective, clean, centreline + filled, calibrate, compare

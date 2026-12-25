@@ -443,5 +443,8 @@ body.drawing-active .next-step-pill,body.drawing-active .undo-dock{opacity:0;poi
 @media(max-width:1100px){ .sb-hide{display:none!important} }
 @media(max-width:760px){ [data-mode="beginner"] .primary-strip{display:none!important} }
 
-.beginner-dock .row{flex-wrap:wrap!important;justify-content:center;overflow-x:visible}
+.beginner-dock .row{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start}
 @media(max-width:1400px){ .sb-hide{display:none!important} }
+
+@media(min-width:901px){ .sheets-inspector{max-height:calc(100dvh - 150px);overflow-y:auto;padding-right:4px} }
+.nav-btn{white-space:normal;line-height:1.3}

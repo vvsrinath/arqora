@@ -334,12 +334,12 @@ export default function TraceStudio({project, update, notify, goDraw, onCameraCa
           <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={e=>{const f=e.target.files?.[0]; if(f) loadFile(f); e.target.value='';}}/>
           <button className="btn" onClick={()=>fileRef.current?.click()}>📷 Upload / gallery photo</button>
           <button className="btn secondary" onClick={()=>{ onCameraCapture?.(); camRef.current?.click(); }}>Camera capture</button>
-          <span className="row" style={{marginLeft:8}}><label style={{margin:0}}>Stitch <select value={stitchAxis} onChange={e=>setStitchAxis(e.target.value as any)} style={{width:130,marginLeft:6}} aria-label="Stitch direction"><option value="h">Side by side →</option><option value="v">Top to bottom ↓</option></select></label>
+          <details style={{display:'inline-block'}}><summary className="muted small" style={{cursor:'pointer'}}>Sheet size & stitch options</summary><span className="row" style={{marginLeft:8}}><label style={{margin:0}}>Stitch <select value={stitchAxis} onChange={e=>setStitchAxis(e.target.value as any)} style={{width:130,marginLeft:6}} aria-label="Stitch direction"><option value="h">Side by side →</option><option value="v">Top to bottom ↓</option></select></label>
           <input ref={stitchRef} type="file" accept="image/*" multiple hidden onChange={e=>{ const fs=Array.from(e.target.files||[]); if(fs.length) stitchImages(fs); e.target.value=''; }}/>
-          <button className="btn small secondary" onClick={()=>stitchRef.current?.click()}>🧩 Stitch A1/A2 photos</button></span>
+          <button className="btn small secondary" onClick={()=>stitchRef.current?.click()}>🧩 Stitch A1/A2 photos</button>
           <label style={{margin:0}}>Sheet
             <select value={sheet} onChange={e=>setSheet(e.target.value)} style={{width:120,marginLeft:6}}>{Object.keys(SHEETS).map(s=><option key={s}>{s}</option>)}</select>
-          </label>
+          </label></span></details>
           <span className="muted">{imgName||'No image yet'} {img?`· ${img.width}×${img.height}px`:''}</span>
           {pdfPages>1 && <span className="row" style={{marginLeft:8}}><button className="btn small secondary" onClick={()=>renderPdfPage(pdfPage-1)} disabled={pdfPage<=1}>‹ Prev page</button><span className="chip">Page {pdfPage} / {pdfPages}</span><button className="btn small secondary" onClick={()=>renderPdfPage(pdfPage+1)} disabled={pdfPage>=pdfPages}>Next page ›</button></span>}
         </div>

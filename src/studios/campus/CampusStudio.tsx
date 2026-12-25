@@ -108,8 +108,8 @@ export default function CampusStudio({project, institutions, setInstitutions, up
 
     <QuickTitleBlock project={project} institutions={institutions} setInstitutions={setInstitutions} update={update} notify={notify}/>
     <div className="grid2">
-      <div className="card" style={{marginBottom:14}}>
-        <h3>{tr('campus.gallery')}</h3>
+      <details className="card" style={{marginBottom:14}}>
+        <summary style={{cursor:'pointer',fontWeight:700}}>{tr('campus.gallery')}</summary>
         <p className="muted">Start from a sample, then edit every field to match your real college. Samples are <strong>fictional demos</strong> (unverified) so nobody mistakes them for a real university. A teacher can export their own finished profile above and share the JSON file with the class.</p>
         <div style={{display:'flex',flexDirection:'column',gap:10}}>
           {SAMPLE_TEMPLATES.map((t,i)=>(
@@ -119,7 +119,7 @@ export default function CampusStudio({project, institutions, setInstitutions, up
             </div>))}
         </div>
         <p className="muted small">Teacher workflow: create your real profile → Export active as template (JSON) → students import it in Campus → everything appears in their title blocks, still editable per student.</p>
-      </div>
+      </details>
       <div className="card">
         <h3>{tr('campus.institutions')}</h3>
         <input placeholder="Search institution or university…" value={search} onChange={e=>setSearch(e.target.value)} aria-label="Search institutions"/>

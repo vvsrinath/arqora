@@ -121,6 +121,8 @@ export default function UtilitiesStudio({project, update, notify}:Props){
         </tbody></table>
         {bestFit? <p className="small" style={{marginTop:8}}>✅ Use <strong>1:{bestFit.den}</strong> — every view is {(bestFit.viewWmm/10).toFixed(1)} × {(bestFit.viewHmm/10).toFixed(1)} cm on paper.</p> : <p className="small" style={{marginTop:8}}>⚠ Even 1:500 overflows — use a bigger sheet or split views across sheets.</p>}
       </div>
+      <details style={{marginTop:12}}>
+        <summary style={{cursor:'pointer',fontWeight:700}}>Calculators 1–12 — scale · area · FSI · north · scale bar · stair · ramp · sun · wind · PDF tools</summary>
       <div className="panel"><h4>1 · Scale calibrator</h4>
         <label>Measured on paper/screen (mm)</label><input type="number" value={scalePaper} onChange={e=>setScalePaper(+e.target.value)}/>
         <label style={{marginTop:8}}>Scale denominator (1 : X)</label><input type="number" value={scaleDen} onChange={e=>setScaleDen(+e.target.value)}/>
@@ -222,6 +224,7 @@ export default function UtilitiesStudio({project, update, notify}:Props){
       <div className="panel"><h4>12 · Tiled-print generator</h4>
         <p className="muted small">In <strong>Sheets</strong>, tick “Tiled A4 assembly preview” for A1/A2→A4 with overlap, registration marks and assembly order.</p>
       </div>
+      </details>
     </div>
   </div>;
 }

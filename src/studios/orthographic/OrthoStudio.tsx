@@ -144,7 +144,6 @@ export default function OrthoStudio({project, update, notify, goSheets}:Props){
       </div>
       <div className="row wrap" style={{marginTop:12}}>
         {(['views','iso','2to3','section'] as const).map(t=><button key={t} className={`btn small ${tab===t?'':'secondary'}`} onClick={()=>setTab(t)}>{t==='views'?tr('ortho.views'):t==='iso'?tr('ortho.3d'):t==='section'?tr('ortho.section'):tr('ortho.2to3')}</button>)}
-        <button className="btn small secondary" onClick={to2D}>3D → 2D projections</button>
         <span className="mode-toggle" role="group" aria-label="2D or 3D view"><button className={tab!=='iso'?'active':''} aria-pressed={tab!=='iso'} onClick={()=>setTab('views')}>2D</button><button className={tab==='iso'?'active':''} aria-pressed={tab==='iso'} onClick={()=>setTab('iso')}>3D</button></span>
         <button className="btn small" onClick={makeOrthoSheet}>⎙ Make A3 sheet from these views</button>
       </div>
@@ -194,7 +193,7 @@ export default function OrthoStudio({project, update, notify, goSheets}:Props){
             <line x1="240" y1="40" x2="340" y2="40" stroke="#94a3b8" strokeDasharray="6 4"/>
           </svg>
           <p className="muted small">Solid edges are visible; <strong>dashed grey edges are hidden</strong> behind nearer solids (occlusion-sampled per box) — confirm them before treating geometry as verified.</p><p className="muted small">Front↔top share width (vertical projectors). Front↔side share height (horizontal projectors). Top↔side share depth via the 45° miter. Bottom/Rear views are generated on demand in the full kernel; in M1 Front/Top/Side + Isometric cover the guided workflow.</p>
-          <h4 style={{marginTop:12}}>Manual dimension check</h4>
+          <details style={{marginTop:12}}><summary style={{cursor:'pointer',fontWeight:700}}>Manual dimension check</summary>
           <p className="muted small">Type dimensions you measured on paper — mismatches are flagged, geometry is never auto-changed.</p>
           <div className="grid2" style={{gap:8}}>
             <div><label>Front height mm</label><input type="number" value={manual.frontH} onChange={e=>setManual(m=>({...m,frontH:e.target.value}))}/></div>
@@ -203,7 +202,7 @@ export default function OrthoStudio({project, update, notify, goSheets}:Props){
             <div><label>Top width mm</label><input type="number" value={manual.topW} onChange={e=>setManual(m=>({...m,topW:e.target.value}))}/></div>
             <div><label>Side depth mm</label><input type="number" value={manual.depthD} onChange={e=>setManual(m=>({...m,depthD:e.target.value}))}/></div>
             <div><label>Top depth mm</label><input type="number" value={manual.topD} onChange={e=>setManual(m=>({...m,topD:e.target.value}))}/></div>
-          </div>
+          </div></details>
         </div>
       </div>
     </>}
