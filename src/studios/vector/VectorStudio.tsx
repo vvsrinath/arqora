@@ -131,6 +131,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
   const [underlayOn,setUnderlayOn]=useState(false);
   const [moreOpen,setMoreOpen]=useState(false);
   const [openGroup,setOpenGroup]=useState<string|null>(null);
+  useEffect(()=>{ if(!openGroup) return; const h=(e:PointerEvent)=>{ const t=e.target as HTMLElement|null; if(!t?.closest?.('.primary-strip')) setOpenGroup(null); }; document.addEventListener('pointerdown',h,true); return ()=>document.removeEventListener('pointerdown',h,true); },[openGroup]);
   const TOOL_KEYS: Record<string,string> = {line:'L',rect:'R',circle:'C',ellipse:'O',polyline:'',pencil:'P',freehand:'',text:'T',dimension:'D',leader:'',hatch:'H',measure:'M',select:'V',node:'',pan:'',eraser:'X',fill:'',join:'',wall:'W',angledim:'',arc:''};
   const [inspectorOpen,setInspectorOpen]=useState(false);
   const prevSelCount=useRef(0);
@@ -478,16 +479,16 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
                 <div className="primary-strip no-print" role="toolbar" aria-label="Studio dock — drawing tools">
         <span style={{position:'relative',display:'inline-block'}}>
           <button className={`icon-btn ${(tool==='select'||tool==='node'||tool==='pan'||tool==='eraser')?'active':''}`} style={{minHeight:52}} onClick={()=>setOpenGroup(openGroup==='select'?null:'select')} aria-expanded={openGroup==='select'} aria-haspopup="menu" title="Select / Edit — move, reshape, pan, erase, modify">↖ Select ▾</button>
-          {openGroup==='select' && <span className="flyout-menu" role="menu" onMouseLeave={()=>setOpenGroup(null)}>
+          {openGroup==='select' && <span className="flyout-menu" role="menu">
             {(['select','node','pan','eraser'] as Tool[]).map(tid=>{ const ft=TOOLS.find(x=>x.id===tid)!; const sc=TOOL_KEYS[tid]||''; return <button key={tid} className={`flyout-item ${tool===tid?'active':''}`} onClick={()=>_pick(tid)}><span aria-hidden>{ft.icon}</span>{tr('tool.'+tid)}{sc && <span className="flyout-key">{sc}</span>}</button>; })}
-            <span className="tool-group-label" aria-hidden>Modify selection</span>
+            {mode==='advanced' && <><span className="tool-group-label" aria-hidden>Modify selection</span>
             {([['Rotate +15°','rotate'],['Mirror ↔','mirrorV'],['Mirror ↕','mirrorH'],['Offset','offset'],['Trim at crossing','trim'],['Extend to line','extend'],['Join paths','join'],['Split path','split']] as [string,string][]).map(([lab,act])=>(
-              <button key={act} className="flyout-item" onClick={()=>{ setOpenGroup(null); if(act==='trim') trimSel(); else if(act==='extend') extendSel(); else if(act==='join') joinSel(); else if(act==='split') splitSel(); else transformSel(act); }}>{lab}</button>))}
+              <button key={act} className="flyout-item" onClick={()=>{ setOpenGroup(null); if(act==='trim') trimSel(); else if(act==='extend') extendSel(); else if(act==='join') joinSel(); else if(act==='split') splitSel(); else transformSel(act); }}>{lab}</button>))}</>}
           </span>}
         </span>
         <span style={{position:'relative',display:'inline-block'}}>
           <button className={`icon-btn ${(tool==='wall'||blockKind==='door'||blockKind==='doorDouble'||blockKind==='window')?'active':''}`} style={{minHeight:52}} onClick={()=>setOpenGroup(openGroup==='wall'?null:'wall')} aria-expanded={openGroup==='wall'} aria-haspopup="menu" title="Wall & Openings — wall tool + door/window blocks (tap a wall to punch)">🧱 Wall ▾</button>
-          {openGroup==='wall' && <span className="flyout-menu" role="menu" onMouseLeave={()=>setOpenGroup(null)}>
+          {openGroup==='wall' && <span className="flyout-menu" role="menu">
             <button className={`flyout-item ${tool==='wall'?'active':''}`} onClick={()=>_pick('wall')}><span aria-hidden>🧱</span>Wall tool<span className="flyout-key">W</span></button>
             <span className="tool-group-label" aria-hidden>Openings — tap ON a wall to punch</span>
             {BLOCK_DEFS.filter(bd=>['door','doorDouble','window'].includes(bd.kind)).map(bd=>(
@@ -495,14 +496,14 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
           </span>}
         </span>
         <span style={{position:'relative',display:'inline-block'}}>
-          <button className={`icon-btn ${(['line','polyline','rect','circle','ellipse','polygon','arc','bezier','pencil','freehand'] as string[]).includes(tool)?'active':''}`} style={{minHeight:52}} onClick={()=>setOpenGroup(openGroup==='pen'?null:'pen')} aria-expanded={openGroup==='pen'} aria-haspopup="menu" title="Pen & Shapes">✎ {(['line','polyline','rect','circle','ellipse','polygon','arc','bezier','pencil','freehand'] as Tool[]).includes(tool)? tr('tool.'+tool) : 'Pen & Shapes'} ▾</button>
-          {openGroup==='pen' && <span className="flyout-menu" role="menu" onMouseLeave={()=>setOpenGroup(null)}>
+          <button className={`icon-btn ${(['line','polyline','rect','circle','ellipse','polygon','arc','bezier','pencil','freehand'] as string[]).includes(tool)?'active':''}`} style={{minHeight:52}} onClick={()=>setOpenGroup(openGroup==='pen'?null:'pen')} aria-expanded={openGroup==='pen'} aria-haspopup="menu" title="Draw — lines and shapes">✎ {(['line','polyline','rect','circle','ellipse','polygon','arc','bezier','pencil','freehand'] as Tool[]).includes(tool)? tr('tool.'+tool) : 'Draw'} ▾</button>
+          {openGroup==='pen' && <span className="flyout-menu" role="menu">
             {(['line','polyline','rect','circle','ellipse','polygon','arc','bezier','pencil','freehand'] as Tool[]).map(tid=>{ const ft=TOOLS.find(x=>x.id===tid)!; const sc=TOOL_KEYS[tid]||''; return <button key={tid} className={`flyout-item ${tool===tid?'active':''}`} onClick={()=>_pick(tid)}><span aria-hidden>{ft.icon}</span>{tr('tool.'+tid)}{sc && <span className="flyout-key">{sc}</span>}</button>; })}
           </span>}
         </span>
         <span style={{position:'relative',display:'inline-block'}}>
-          <button className={`icon-btn ${(tool==='hatch'||tool==='fill'||['stairU','stairL','wc','basin','tree','person'].includes(blockKind||''))?'active':''}`} style={{minHeight:52}} onClick={()=>setOpenGroup(openGroup==='entourage'?null:'entourage')} aria-expanded={openGroup==='entourage'} aria-haspopup="menu" title="Entourage & Poché — hatch, fill, stairs, sanitary, trees, people, north arrow">🌳 Entourage ▾</button>
-          {openGroup==='entourage' && <span className="flyout-menu" role="menu" onMouseLeave={()=>setOpenGroup(null)}>
+          <button className={`icon-btn ${(tool==='hatch'||tool==='fill'||['stairU','stairL','wc','basin','tree','person'].includes(blockKind||''))?'active':''}`} style={{minHeight:52}} onClick={()=>setOpenGroup(openGroup==='entourage'?null:'entourage')} aria-expanded={openGroup==='entourage'} aria-haspopup="menu" title="Blocks & Fill — hatch, poché, stairs, sanitary, trees, people, north arrow">🌳 Blocks ▾</button>
+          {openGroup==='entourage' && <span className="flyout-menu" role="menu">
             <button className={`flyout-item ${tool==='hatch'?'active':''}`} onClick={()=>_pick('hatch')}><span aria-hidden>▦</span>Hatch (tap inside)</button>
             <button className={`flyout-item ${tool==='fill'?'active':''}`} onClick={()=>_pick('fill')}><span aria-hidden>⬛</span>Poché fill (tap inside)</button>
             <span className="tool-group-label" aria-hidden>Stamps — tap canvas to place</span>
@@ -513,43 +514,14 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
         </span>
         <span style={{position:'relative',display:'inline-block'}}>
           <button className={`icon-btn ${(['dimension','angledim','text','leader','measure'] as string[]).includes(tool)?'active':''}`} style={{minHeight:52}} onClick={()=>setOpenGroup(openGroup==='dim'?null:'dim')} aria-expanded={openGroup==='dim'} aria-haspopup="menu" title="Dimension & Text">↔ {(['dimension','angledim','text','leader','measure'] as Tool[]).includes(tool)? tr('tool.'+tool) : 'Dimension/Text'} ▾</button>
-          {openGroup==='dim' && <span className="flyout-menu" role="menu" onMouseLeave={()=>setOpenGroup(null)}>
+          {openGroup==='dim' && <span className="flyout-menu" role="menu">
             {(['dimension','angledim','text','leader','measure'] as Tool[]).map(tid=>{ const ft=TOOLS.find(x=>x.id===tid)!; const sc=TOOL_KEYS[tid]||''; return <button key={tid} className={`flyout-item ${tool===tid?'active':''}`} onClick={()=>_pick(tid)}><span aria-hidden>{ft.icon}</span>{tr('tool.'+tid)}{sc && <span className="flyout-key">{sc}</span>}</button>; })}
           </span>}
         </span>
-        <button className="icon-btn" style={{minHeight:52}} onClick={()=>setMoreOpen(v=>!v)} aria-expanded={moreOpen} title="All tools + canvas settings (layer, weight, scale, snap)">⋯ More</button>
         <span className="spacer"/>
         <button className={`icon-btn ${inspectorOpen?'active':''}`} style={{minHeight:52}} onClick={()=>setInspectorOpen(v=>!v)} aria-pressed={inspectorOpen} title="Properties panel">☰ Properties</button>
       </div>
-      {moreOpen && <div className="toolbar draw-toolbar more-sheet draw-more no-print" role="toolbar" aria-label="All drawing tools">
-        {favTools.length>0 && <div className="row wrap no-print" style={{marginBottom:8}} aria-label="Favourite tools"><strong className="muted small">★ Favourites:</strong>{favTools.map(fid=>{ const ft=TOOLS.find(x=>x.id===fid); if(!ft) return null; return <button key={fid} className={`btn small ${tool===fid?'':'secondary'}`} onClick={()=>setTool(ft.id)}>{ft.icon} {tr('tool.'+ft.id)}</button>; })}</div>}
-        {TOOLS.filter(t=> mode==='advanced' || ['select','line','rect','circle','ellipse','pencil','eraser','fill','join','text','measure','wall'].includes(t.id) || mode!=='beginner').map((t,ti,arr)=>{ const grp=TOOL_GROUP[t.id]!||''; const prevGrp=ti>0? (TOOL_GROUP[arr[ti-1]!.id]||''):''; return (<>{grp!==prevGrp && <span className="tool-group-label" aria-hidden>{grp}</span>}
-          <span key={t.id} style={{display:'inline-flex',gap:2}}><button className={`icon-btn ${tool===t.id?'active':''}`} title={`${t.label} — ${t.hint}`} aria-pressed={tool===t.id} onClick={()=>{ setTool(t.id); setDraftPts([]); try{ navigator.vibrate?.(8); }catch{} }}>{t.icon} {tr('tool.'+t.id)}</button><button className="icon-btn" style={{padding:'7px 8px'}} aria-label={`Favourite ${t.label}`} aria-pressed={favTools.includes(t.id)} title={favTools.includes(t.id)?'Remove from favourites':'Add to favourites ★'} onClick={()=>toggleFav(t.id)}>{favTools.includes(t.id)?'★':'☆'}</button></span></>); })}
-        <span className="spacer"/>
-        <label style={{margin:0}}>Layer
-          <select aria-label="Active layer" value={activeLayer} onChange={e=>setActiveLayer(e.target.value)} style={{width:140,marginLeft:6}}>{project.layers.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select>
-        </label>
-        <label style={{margin:0}}>Weight
-          <select aria-label="Line weight" value={weight} onChange={e=>setWeight(+e.target.value)} style={{width:90,marginLeft:6}}>{LINE_WEIGHTS.map(w=><option key={w} value={w}>{w} mm</option>)}</select>
-        </label>
-        <span className="row" style={{gap:4}} role="group" aria-label="Visual line weight preview (true relative thickness)">
-          {([['Proj',0.18,2],['Vis',0.5,5],['Cut',0.7,9]] as [string,number,number][]).map(([lab,wv,px])=>(
-            <button key={lab} className={`icon-btn ${weight===wv?'active':''}`} style={{display:'flex',flexDirection:'column',alignItems:'center',gap:3,minWidth:54}} onClick={()=>setWeight(wv)} title={`${lab} ${wv} mm`} aria-pressed={weight===wv}><span style={{display:'block',width:34,height:Math.max(1.5,px*(wv/0.5)*0.9),background:'currentColor'}}/><span style={{fontSize:10,lineHeight:1}}>{lab} {wv}</span></button>))}
-        </span>
-        <input aria-label="Stroke colour" type="color" value={stroke} onChange={e=>setStroke(e.target.value)} style={{width:44,padding:2}} title="Stroke colour"/>
-        <input aria-label="Fill colour" type="color" value={fillColor} onChange={e=>setFillColor(e.target.value)} style={{width:44,padding:2}} title="Fill colour (Fill tool bucket)"/>
-        <select aria-label="Drawing scale" value={project.scale} onChange={e=>update(p=>({...p,scale:e.target.value}))} style={{width:92}} title="Drawing scale (paper = real / denominator)">{['1:1','1:2','1:5','1:10','1:20','1:50','1:100','1:200','1:500'].map(sc=><option key={sc}>{sc}</option>)}</select>
-        <select aria-label="Angle lock" value={angleLock} onChange={e=>setAngleLock(e.target.value as any)} style={{width:120,borderColor: angleLock!=='off'?'var(--accent)':'',background: angleLock!=='off'?'var(--accent-soft)':''}} title="Lock angles to horizontal/vertical or 45 degrees from the last point"><option value="off">Angle: free</option><option value="hv">Angle: H/V lock</option><option value="45">Angle: 45° lock</option></select>
-        <span className="row" style={{gap:4}} role="group" aria-label="Numeric coordinate entry">
-          <input aria-label="Point X in millimetres" type="number" placeholder="X mm" value={numPt.x} onChange={e=>setNumPt(s2=>({...s2,x:e.target.value}))} style={{width:86}}/>
-          <input aria-label="Point Y in millimetres" type="number" placeholder="Y mm" value={numPt.y} onChange={e=>setNumPt(s2=>({...s2,y:e.target.value}))} style={{width:86}}/>
-          <button className="btn small secondary" onClick={()=>{ const x=parseFloat(numPt.x), y=parseFloat(numPt.y); if(!isFinite(x)||!isFinite(y)) return notify('Enter X and Y numbers first.'); const pt={x,y}; setCursor(pt); if(selIds.length&&tool==='select'){ const sel0=project.shapes.find(z=>z.id===selIds[0]!); if(sel0){ const b=bbox(sel0.points); const dx=pt.x-(b.x1+b.x2)/2, dy=pt.y-(b.y1+b.y2)/2; update(pr=>({...pr,shapes:pr.shapes.map(z=>selIds.includes(z.id)?{...z,points:z.points.map(q=>({x:q.x+dx,y:q.y+dy}))}:z)})); notify('Selection moved to that centre point.'); return; } } setDraftPts(prev=>[...prev,pt]); notify(`Point (${x}, ${y}) set — click the next point visually to finish the shape.`); }}>Set point / move here</button>
-        </span>
-        <select aria-label="Line pattern" value={dashName} onChange={e=>setDashName(e.target.value)} style={{width:120}}>{Object.keys(DASHES).map(d=><option key={d}>{d}</option>)}</select>
-        {tool==='hatch' && <select aria-label="Hatch pattern for flood pick" value={hatchPat} onChange={e=>setHatchPat(e.target.value)} style={{width:150}} title="Click inside a closed shape to flood-fill it with this pattern">
-          {['hatch-brick','hatch-concrete','hatch-earth','hatch-timber','hatch-glass','hatch-stone','hatch-insulation'].map(hp=><option key={hp} value={hp}>{hp.replace('hatch-','')}</option>)}</select>}
-      </div>}
-          {onPlaceOnSheet && <div className="mode-toggle next-step-pill no-print" role="group" aria-label="Draft or Sheet mode"><button className="active" aria-pressed={true}>Draft</button><button aria-pressed={false} onClick={()=>onPlaceOnSheet()} title="Place on Sheet — layout, title block, print">Sheet →</button></div>}
+      {onPlaceOnSheet && <div className="mode-toggle next-step-pill no-print" role="group" aria-label="Draft or Sheet mode"><button className="active" aria-pressed={true}>Draft</button><button aria-pressed={false} onClick={()=>onPlaceOnSheet()} title="Place on Sheet — layout, title block, print">Sheet →</button></div>}
           {mode==='beginner' && <div className="beginner-dock no-print" role="status"><div className="row wrap" aria-label="Quick tools for beginners">
         {([['pencil','✏️ Pencil'],['eraser','⌫ Eraser'],['line','╱ Line'],['rect','▭ Rectangle'],['circle','○ Circle'],['ellipse','⬯ Ellipse'],['wall','🧱 Wall'],['text','T Text'],['measure','📏 Measure']] as [Tool,string][]).map(([tid,lab])=><button key={tid} className={`icon-btn ${tool===tid?'active':''}`} style={{minHeight:56,fontSize:15}} onClick={()=>setTool(tid)}>{lab}</button>)}
         <button className="icon-btn" style={{minHeight:56,fontSize:15}} onClick={()=>{ setInspectorOpen(true); setTimeout(()=>document.getElementById('block-library')?.scrollIntoView({behavior:'smooth',block:'start'}),60); }}>▦ Blocks</button>
@@ -620,15 +592,10 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
           <div className="statusbar" style={{position:'absolute',left:0,right:0,bottom:0}} role="status" aria-label="Drawing status">
             <span style={{color:'#B4552D',fontWeight:700}}>{cadPrompt(tool,draftPts.length,typedDist,!!joinFirst,blockKind)}</span>
             <button type="button" className="mode-badge" style={{cursor:'pointer'}} aria-pressed={summaryOpen} onClick={()=>setSummaryOpen(v=>!v)} title="Show a plain-English summary of everything on this canvas">📋 Summary</button>
-            {(snap.endpoint||snap.midpoint||snap.center||snap.intersection||snap.perpendicular||snap.tangent||snap.grid>0) && <span className="mode-badge on" title="Snapping is active — points lock to endpoints, midpoints, centres, intersections and grid">◎ Snap ON</span>}
-            {angleLock!=='off' && <span className="mode-badge accent" title="Angle lock is on — lines lock to horizontal/vertical or 45 degrees">∠ Angle lock {angleLock==='hv'?'H/V':'45°'}</span>}
-            {perfLight && <span className="mode-badge accent" title="Light mode for 2 GB phones — trace shape caps and image sizes are reduced so the phone stays fast">⚡ Light mode</span>}
-            <span className="muted">2-finger tap ↩ · 3-finger tap ↪</span>
             <span>Cursor <strong>{cursor.x.toFixed(0)}, {cursor.y.toFixed(0)} mm</strong></span>
-            <span>Real <strong>{draftPts.length? dist(draftPts[draftPts.length-1]!,cursor).toFixed(0):'0'} mm</strong> · Paper @ {project.scale} <strong>{draftPts.length? (dist(draftPts[draftPts.length-1]!,cursor)/scaleDen).toFixed(1):'0'} mm</strong></span>
-            {snapKind && <span>Snap: <strong>{snapKind}</strong></span>}
+            <span className="sb-hide">Real <strong>{draftPts.length? dist(draftPts[draftPts.length-1]!,cursor).toFixed(0):'0'} mm</strong> · Paper @ {project.scale} <strong>{draftPts.length? (dist(draftPts[draftPts.length-1]!,cursor)/scaleDen).toFixed(1):'0'} mm</strong></span>{snapKind && <span>Snap: <strong>{snapKind}</strong></span>}
             {typedDist && <span>Typed: <strong>{typedDist} mm ⏎</strong></span>}
-            <span>Layer <strong>{project.layers.find(l=>l.id===activeLayer)?.name}</strong></span>
+            <span className="sb-hide">Layer <strong>{project.layers.find(l=>l.id===activeLayer)?.name}</strong></span>
             <span>{project.shapes.length} shapes</span>
             <span style={{marginLeft:'auto'}}>Zoom {Math.round(view.k*100)}% · {project.scale}</span>
           </div>
@@ -652,8 +619,10 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
             onPointerDown={e=>{ sheetDragRef.current=e.clientY; try{(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);}catch{} }}
             onPointerUp={e=>{ const dy=e.clientY-(sheetDragRef.current??e.clientY); sheetDragRef.current=null; const order=["peek","half","full"] as const; const i=order.indexOf(inspH); if(dy<-40&&i<2) setInspH(order[i+1]!); else if(dy>40&&i>0) setInspH(order[i-1]!); }}><i aria-hidden/></div>
           <div className="row"><strong className="small">Properties</strong><span className="spacer"/><button className="icon-btn small" onClick={()=>setInspectorOpen(false)} aria-label="Close properties">✕</button></div>
-          <div className="panel" id="block-library" aria-label="Block Library">
-            <h4>▦ Block Library</h4>
+          {favTools.length>0 && <div className="row wrap no-print" style={{marginBottom:2}} aria-label="Favourite tools"><strong className="muted small">★ Favourites:</strong>{favTools.map(fid=>{ const ft=TOOLS.find(x=>x.id===fid); if(!ft) return null; return <button key={fid} className={`btn small ${tool===fid?'':'secondary'}`} onClick={()=>setTool(ft.id)}>{ft.icon} {tr('tool.'+ft.id)}</button>; })}</div>}
+        
+          <details className="panel" id="block-library" aria-label="Block Library" open={mode==='beginner'||!!blockKind}>
+            <summary style={{cursor:'pointer',fontWeight:700}}>▦ Block Library</summary>
             <p className="muted small">Tap a block, then tap the canvas to insert it — grouped, on its proper layer (doors/windows/furniture), snapped to grid &amp; endpoints. Door/Window blocks tapped ON a wall punch an opening and align to it. Tap again to place more; Esc stops.</p>
             <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:6}}>
               {BLOCK_DEFS.map(bd=>(
@@ -666,14 +635,23 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
               <button className={`btn small ${tool==='angledim'?'':'secondary'}`} onClick={()=>setTool('angledim')}>∠ Angle dimension</button>
               {blockKind && <button className="btn small danger" onClick={()=>setBlockKind(null)}>Stop placing</button>}
             </div>
-          </div>
+          </details>
           <details className="panel" open={!sel}>
-            <summary style={{cursor:'pointer',fontWeight:700}}>{tr('draw.snapping')} <span className="muted small">(canvas settings)</span> {(snap.endpoint||snap.midpoint||snap.center||snap.intersection||snap.perpendicular||snap.tangent||snap.grid>0) && <span className="mode-badge on">Snap ON</span>}</summary>
+            <summary style={{cursor:'pointer',fontWeight:700}}>{tr('draw.snapping')} <span className="muted small">(canvas settings)</span></summary>
             {(['endpoint','midpoint','center','intersection','perpendicular','tangent'] as const).map(k=>(
               <label key={k} style={{display:'flex',gap:8,alignItems:'center',textTransform:'capitalize'}}><input type="checkbox" style={{width:'auto'}} checked={(snap as any)[k]!} onChange={e=>setSnap(s=>({...s,[k]:e.target.checked}))}/> {k}</label>
             ))}
             <label style={{display:'flex',gap:8,alignItems:'center'}}><input type="checkbox" style={{width:'auto'}} checked={showGrid} onChange={e=>setShowGrid(e.target.checked)}/> Show grid</label>
             <label>Grid size (mm)<select value={snap.grid} onChange={e=>setSnap(s=>({...s,grid:+e.target.value}))}>{[0,10,50,100,250,500].map(g=><option key={g} value={g}>{g===0?'Off':g+' mm'}</option>)}</select></label>
+            <label>Angle lock<select aria-label="Angle lock" value={angleLock} onChange={e=>setAngleLock(e.target.value as any)} style={{borderColor: angleLock!=='off'?'var(--accent)':'',background: angleLock!=='off'?'var(--accent-soft)':''}}><option value="off">Free</option><option value="hv">Horizontal / Vertical</option><option value="45">45° steps</option></select></label>
+            <label>Drawing scale<select aria-label="Drawing scale" value={project.scale} onChange={e=>update(p=>({...p,scale:e.target.value}))}>{['1:1','1:2','1:5','1:10','1:20','1:50','1:100','1:200','1:500'].map(sc=><option key={sc}>{sc}</option>)}</select></label>
+            <div className="row" style={{gap:10}}><label style={{margin:0}}>Pen colour<input aria-label="Stroke colour" type="color" value={stroke} onChange={e=>setStroke(e.target.value)} style={{width:44,padding:2}}/></label><label style={{margin:0}}>Fill colour<input aria-label="Fill colour" type="color" value={fillColor} onChange={e=>setFillColor(e.target.value)} style={{width:44,padding:2}}/></label></div>
+            <label>Line pattern<select aria-label="Line pattern" value={dashName} onChange={e=>setDashName(e.target.value)}>{Object.keys(DASHES).map(d=><option key={d}>{d}</option>)}</select></label>
+            <div className="row wrap" style={{gap:4}} role="group" aria-label="Numeric coordinate entry">
+              <input aria-label="Point X in millimetres" type="number" placeholder="X mm" value={numPt.x} onChange={e=>setNumPt(s2=>({...s2,x:e.target.value}))} style={{width:86}}/>
+              <input aria-label="Point Y in millimetres" type="number" placeholder="Y mm" value={numPt.y} onChange={e=>setNumPt(s2=>({...s2,y:e.target.value}))} style={{width:86}}/>
+              <button className="btn small secondary" onClick={()=>{ const x=parseFloat(numPt.x), y=parseFloat(numPt.y); if(!isFinite(x)||!isFinite(y)) return notify('Enter X and Y numbers first.'); const pt={x,y}; setCursor(pt); if(selIds.length&&tool==='select'){ const sel0=project.shapes.find(z=>z.id===selIds[0]!); if(sel0){ const b=bbox(sel0.points); const dx=pt.x-(b.x1+b.x2)/2, dy=pt.y-(b.y1+b.y2)/2; update(pr=>({...pr,shapes:pr.shapes.map(z=>selIds.includes(z.id)?{...z,points:z.points.map(q=>({x:q.x+dx,y:q.y+dy}))}:z)})); notify('Selection moved to that centre point.'); return; } } setDraftPts(prev=>[...prev,pt]); notify(`Point (${x}, ${y}) set — click the next point visually to finish the shape.`); }}>Set point / move here</button>
+            </div>
 
           </details>
           {sel ? (
@@ -703,6 +681,10 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
             <div className="row wrap" style={{marginTop:10}}>
               <button className="btn small secondary" onClick={dupSel}>Duplicate</button>
               <button className="btn small secondary" onClick={copySel} title="Ctrl+C">Copy</button>
+              <button className="btn small danger" onClick={delSel}>Delete</button>
+            </div>
+            <details open={mode==='advanced'} style={{marginTop:10}}><summary style={{cursor:'pointer',fontWeight:700}}>More actions</summary>
+            <div className="row wrap" style={{marginTop:10}}>
               <button className="btn small secondary" onClick={pasteSel} title="Ctrl+V">Paste</button>
               <button className="btn small secondary" onClick={groupSel} title="Select 2+ shapes with Shift-click, then group">Group</button>
               <span className="row" style={{gap:4}}><input type="number" aria-label="Array count" value={arrN} min={2} max={20} onChange={e=>setArrN(Math.max(2,Math.min(20,+e.target.value||2)))} style={{width:56}}/><input type="number" aria-label="Array spacing mm" value={arrDx} onChange={e=>setArrDx(+e.target.value||0)} style={{width:84}}/><button className="btn small secondary" onClick={()=>{ if(!selIds.length) return; const srcs=project.shapes.filter(x=>selIds.includes(x.id)); const copies:Shape[]=[]; for(let i=1;i<arrN;i++) copies.push(...cloneShapesWithOffset(srcs,arrDx*i,0,uid)); update(p=>({...p,shapes:[...p.shapes,...copies]})); setSelIds(copies.map(c=>c.id)); notify('Array: '+arrN+' copies at '+arrDx+' mm spacing.'); }}>Array →</button></span>
@@ -718,7 +700,6 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
               <button className="btn small secondary" onClick={joinSel}>Join paths</button>
               <button className="btn small secondary" onClick={splitSel}>Split path</button>
               <button className="btn small secondary" onClick={()=>setTool('node')}>Edit nodes</button>
-              <button className="btn small danger" onClick={delSel}>Delete</button>
             </div>
             <div style={{marginTop:10,borderTop:'1px solid var(--border)',paddingTop:10}}>
               <strong className="small">Exact transforms (CAD-style)</strong>
@@ -740,6 +721,7 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
               {['union','subtract','intersect'].map(op=><button key={op} className="btn small secondary" onClick={()=>booleanOp(op)}>{op}</button>)}
               <span className="muted small">with nearest overlapping closed shape</span>
             </div>
+            </details>
           </div>) : <div className="panel"><h4>{tr('draw.nothing')}</h4><p className="muted">Pick Select, then click a shape. Beginner tip: start with Rectangle or Line on the Walls layer.</p><button className="btn secondary small" onClick={onOpenTrace}>Trace a hand sketch instead →</button></div>}
 
           <div className="panel">
@@ -752,15 +734,15 @@ export default function VectorStudio({project, update, updateLive, pushUndo, com
                   <button className="icon-btn small" style={{padding:'2px 7px'}} onClick={()=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,visible:!x.visible}:x)}))} aria-label={`Toggle ${l.name}`}>{l.visible?'👁':'—'}</button>
                   <input type="color" aria-label={`Colour for layer ${l.name}`} value={l.color.startsWith('#')?l.color:'#111827'} onChange={e=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,color:e.target.value}:x)}))} style={{width:28,height:26,padding:1}}/>
                   <select aria-label={`Line weight for layer ${l.name}`} value={l.strokeWidthMm} onChange={e=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,strokeWidthMm:+e.target.value}:x)}))} style={{width:76,padding:'2px'}}>{[0.13,0.18,0.25,0.35,0.5,0.7,1].map(w=><option key={w} value={w}>{w}</option>)}</select>
-                  <button className="icon-btn small" style={{padding:'2px 6px'}} aria-label={`Move layer ${l.name} up`} disabled={idx===0} onClick={()=>update(p2=>{ const ls=[...p2.layers]; const j=ls.findIndex(x=>x.id===l.id); if(j>0){ [ls[j-1]!,ls[j]!]=[ls[j]!,ls[j-1]!]; } return {...p2,layers:ls}; })}>↑</button>
-                  <button className="icon-btn small" style={{padding:'2px 6px'}} aria-label={`Move layer ${l.name} down`} disabled={idx===project.layers.length-1} onClick={()=>update(p2=>{ const ls=[...p2.layers]; const j=ls.findIndex(x=>x.id===l.id); if(j<ls.length-1){ [ls[j+1]!,ls[j]!]=[ls[j]!,ls[j+1]!]; } return {...p2,layers:ls}; })}>↓</button>
+                  {mode==='advanced' && <button className="icon-btn small" style={{padding:'2px 6px'}} aria-label={`Move layer ${l.name} up`} disabled={idx===0} onClick={()=>update(p2=>{ const ls=[...p2.layers]; const j=ls.findIndex(x=>x.id===l.id); if(j>0){ [ls[j-1]!,ls[j]!]=[ls[j]!,ls[j-1]!]; } return {...p2,layers:ls}; })}>↑</button>}
+                  {mode==='advanced' && <button className="icon-btn small" style={{padding:'2px 6px'}} aria-label={`Move layer ${l.name} down`} disabled={idx===project.layers.length-1} onClick={()=>update(p2=>{ const ls=[...p2.layers]; const j=ls.findIndex(x=>x.id===l.id); if(j<ls.length-1){ [ls[j+1]!,ls[j]!]=[ls[j]!,ls[j+1]!]; } return {...p2,layers:ls}; })}>↓</button>}
                   <input value={l.name} aria-label={`Layer ${idx+1} name`} onChange={e=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,name:e.target.value}:x)}))} style={{flex:1,padding:'4px 8px'}}/>
                   <button className="icon-btn small" style={{padding:'2px 7px'}} onClick={()=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,locked:!x.locked}:x)}))} aria-label={`Lock ${l.name}`}>{l.locked?'🔒':'🔓'}</button>
                   <button className="icon-btn small" style={{padding:'2px 6px'}} onClick={()=>setActiveLayer(l.id)} aria-pressed={activeLayer===l.id} title="Set active">●</button>
                 </div>
                 <div className="row" style={{margin:'2px 0 8px 34px',fontSize:'0.78em'}}>
                   <span className="muted">Opacity</span><input type="range" aria-label={`Opacity for layer ${l.name}`} min={0.1} max={1} step={0.05} value={l.opacity??1} onChange={e=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,opacity:+e.target.value}:x)}))} style={{width:90,minHeight:28}}/>
-                  <select aria-label={`Blend mode for layer ${l.name}`} value={l.blendMode||'normal'} onChange={e=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,blendMode:e.target.value as any}:x)}))} style={{width:112,minHeight:30}}><option value="normal">Normal</option><option value="multiply">Multiply</option><option value="overlay">Overlay</option><option value="screen">Screen</option><option value="darken">Darken</option></select>
+                  {mode==='advanced' && <select aria-label={`Blend mode for layer ${l.name}`} value={l.blendMode||'normal'} onChange={e=>update(p=>({...p,layers:p.layers.map(x=>x.id===l.id?{...x,blendMode:e.target.value as any}:x)}))} style={{width:112,minHeight:30}}><option value="normal">Normal</option><option value="multiply">Multiply</option><option value="overlay">Overlay</option><option value="screen">Screen</option><option value="darken">Darken</option></select>}
                 </div></React.Fragment>
               ))}
             </div>

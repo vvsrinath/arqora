@@ -70,7 +70,7 @@ export default function App(){
   const [showInstallGuide,setShowInstallGuide]=useState(false);
   const platform=detectPlatform(navigator.userAgent);
   const [theme,setTheme]=useState<Theme>(()=>ls('arqora:theme','light'));
-  const [mode,setMode]=useState<Mode>(()=>ls('arqora:mode','standard'));
+  const [mode,setMode]=useState<Mode>(()=>ls('arqora:mode','beginner'));
   const [textSize,setTextSize]=useState<number>(()=>ls('arqora:textsize',15));
   const [institutions,setInstitutionsState]=useState<Institution[]>(()=>ls('arqora:institutions',[]));
   const [toast,setToast]=useState(''); const [saveState,setSaveState]=useState<'saved'|'saving'|'error'>('saved');
